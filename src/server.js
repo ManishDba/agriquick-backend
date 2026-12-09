@@ -1,0 +1,35 @@
+import "dotenv/config";
+import express from "express";
+import cors from "cors";
+import { connectDatabase } from "./config/db.js";
+import { loadModules } from "./core/moduleLoader.js";
+import shopContext from "./middlewares/shopContext.js";
+import { notFound, errorHandler } from "./middlewares/errorHandler.js";
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+
+app.use(cors({ origin: process.env.CLIENT_URL || "http://localhost:3000" }));
+app.use(express.json());
+app.use(shopContext);
+
+app.get("/", (req, res) => {
+  res.json({ message: "AgriQuick API is running" });
+});
+
+// Saare enabled modules yahan apne aap lag jaate hain
+const enabledModules = loadModules(app);
+
+// Frontend ko pata chale ki kaunse features chalu hain
+app.get("/api/modules", (req, res) => {
+  res.json({ success: true, modules: enabledModules });
+});
+
+app.use(notFound);
+app.use(errorHandler);
+
+await connectDatabase();
+
+app.listen(PORT, () => {
+  console.log(`Server running on http://localhost:${PORT}`);
+});
