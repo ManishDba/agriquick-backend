@@ -1,0 +1,44 @@
+// Database tables banata hai aur default data (roles, permissions, shop,
+// super admin) daalta hai. Chalao:  npm run db:setup
+// Baar-baar chalana safe hai.
+
+import "dotenv/config";
+import sequelize from "../config/db.js";
+import modules from "../modules/index.js"; // saare modules -> saare models register
+import { Shop } from "../modules/shops/index.js";
+import {
+  seedRolesAndPermissions,
+  seedSuperAdmin,
+} from "../modules/authentication/services/rbacSeed.service.js";
+
+try {
+  console.log(`Modules: ${modules.map((m) => m.name).join(", ")}`);
+
+  // alter: true -> naye columns/tables jodta hai, data nahi mitata
+  await sequelize.sync({ alter: true });
+  console.log("Tables ready");
+
+  await seedRolesAndPermissions();
+  console.log("Roles & permissions ready");
+
+  const [shop] = await Shop.findOrCreate({
+    where: { slug: "agriquick" },
+    defaults: { name: "AgriQuick" },
+  });
+  console.log(`Default shop id: ${shop.id}`);
+
+  const adminEmail = process.env.SUPER_ADMIN_EMAIL;
+  if (adminEmail) {
+    const { created } = await seedSuperAdmin(adminEmail);
+    console.log(`Super admin ${created ? "created" : "already exists"}`);
+  } else {
+    console.log("SUPER_ADMIN_EMAIL .env mein nahi hai, super admin nahi banaya");
+  }
+
+  await sequelize.close();
+  console.log("Done");
+} catch (error) {
+  console.error("Setup failed:", error);
+  await sequelize.close();
+  process.exit(1);
+}

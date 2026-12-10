@@ -1,17 +1,28 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
+import cookieParser from "cookie-parser";
 import { connectDatabase } from "./config/db.js";
 import { loadModules } from "./core/moduleLoader.js";
 import shopContext from "./middlewares/shopContext.js";
+import { mountUploads } from "./core/storage.js";
 import { notFound, errorHandler } from "./middlewares/errorHandler.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-app.use(cors({ origin: process.env.CLIENT_URL || "http://localhost:3000" }));
+app.use(
+  cors({
+    origin: process.env.CLIENT_URL || "http://localhost:3000",
+    credentials: true, // login cookie ke liye
+  })
+);
 app.use(express.json());
+app.use(cookieParser());
 app.use(shopContext);
+
+// Local storage wali files (logo...). Cloudinary par ho to ye khaali rehta hai.
+mountUploads(app);
 
 app.get("/", (req, res) => {
   res.json({ message: "AgriQuick API is running" });

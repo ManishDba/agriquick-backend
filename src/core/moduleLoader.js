@@ -13,7 +13,8 @@ export const loadModules = (app) => {
       console.log(`[modules] ${mod.name} -> disabled`);
       continue;
     }
-    app.use(`/api/${mod.basePath}`, mod.router);
+    // Kuch modules (jaise shops) abhi sirf models dete hain, routes nahi
+    if (mod.router) app.use(`/api/${mod.basePath}`, mod.router);
     enabled.push(mod.name);
   }
 
