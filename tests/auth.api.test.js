@@ -81,7 +81,7 @@ test("naya email: galat OTP fail, sahi OTP se CUSTOMER account + httpOnly cookie
   res = await api("/auth/otp/verify", { method: "POST", body: { identifier: email, code } });
   assert.equal(res.status, 200);
   assert.equal(res.data.user.role.key, "CUSTOMER");
-  assert.deepEqual(res.data.user.permissions, ["order.create", "order.view"]);
+  assert.deepEqual(res.data.user.permissions, ["cart.manage", "order.create", "order.view"]);
   assert.equal(res.data.token, undefined, "browser ko token body mein nahi milna chahiye");
   assert.equal(res.data.user.tokenVersion, undefined);
   assert.match(res.setCookie, /aq_token=/);

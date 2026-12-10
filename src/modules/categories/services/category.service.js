@@ -1,7 +1,8 @@
 import { Op } from "sequelize";
 import Category from "../models/category.model.js";
+import Product from "../../products/models/product.model.js"; // seedha model (delete ki jaanch)
 import { Shop } from "../../shops/index.js";
-import { isPlatform } from "../../authentication/index.js";
+import { isPlatform, canSeeShared, canEditShared, sharedVisibleWhere } from "../../authentication/index.js";
 import { saveImage, removeFile } from "../../../core/storage.js";
 import { uniqueSlug } from "../../../core/slug.js";
 import AppError from "../../../core/AppError.js";
@@ -43,12 +44,10 @@ const subtreeHeight = (index, id) => {
 const isDescendant = (index, ancestorId, id) => ancestry(index, id).some((n) => n.id === ancestorId);
 
 // ---------- pahunch ----------
-const canSee = (actor, category) => isPlatform(actor) || category.shopId === null || category.shopId === Number(actor.shopId);
-const canEdit = (actor, category) => isPlatform(actor) || (category.shopId !== null && category.shopId === Number(actor.shopId));
-
-/** Actor ko dikhne wali categories ka DB filter */
-const visibleWhere = (actor) =>
-  isPlatform(actor) ? {} : { [Op.or]: [{ shopId: null }, { shopId: actor.shopId }] };
+// Global/shop niyam authentication module ke shared helpers se (brands bhi yahi use karta hai)
+const canSee = canSeeShared;
+const canEdit = canEditShared;
+const visibleWhere = (actor) => sharedVisibleWhere(actor, Op);
 
 const findVisible = async (actor, id) => {
   const category = await Category.findByPk(id, { include: [{ model: Shop, as: "shop", attributes: ["id", "name"] }] });
@@ -125,6 +124,18 @@ const assertUniqueName = async ({ name, parentId, targetShopId, selfId = null })
 
 const categorySlug = (name, shopId) =>
   uniqueSlug(name, async (slug) => Boolean(await Category.findOne({ where: { slug, shopId }, attributes: ["id"] })), "category");
+
+/** Category aur uske neeche ki saari categories ki ids (products filter: "Beej" mein sab beej) */
+export const descendantIds = async (categoryId) => {
+  const index = await loadIndex();
+  const ids = [];
+  const walk = (id) => {
+    ids.push(id);
+    for (const child of index.childrenOf.get(id) || []) walk(child.id);
+  };
+  if (index.byId.has(categoryId)) walk(categoryId);
+  return ids;
+};
 
 // ---------- APIs ----------
 export const listCategories = async (actor, { search, status, scope, parentId, shopId, page = 1, limit = 20 }) => {
@@ -251,7 +262,7 @@ export const setCategoryStatus = async (actor, id, status) => {
   return getCategory(actor, category.id);
 };
 
-/** Jiske andar subcategories hain (kisi bhi shop ki) wo delete nahi. Aage: products wali bhi nahi. */
+/** Jiske andar subcategories ya products hain (kisi bhi shop ke) wo delete nahi. */
 export const deleteCategory = async (actor, id) => {
   const category = await findVisible(actor, id);
   assertEditable(actor, category);
@@ -260,6 +271,13 @@ export const deleteCategory = async (actor, id) => {
     throw new AppError("Remove or move the subcategories first", 409, {
       code: "CATEGORY_HAS_CHILDREN",
       params: { count: childCount },
+    });
+  }
+  const productCount = await Product.count({ where: { categoryId: category.id } });
+  if (productCount) {
+    throw new AppError("Move or deactivate the products of this category first", 409, {
+      code: "CATEGORY_HAS_PRODUCTS",
+      params: { count: productCount },
     });
   }
   const imageKey = category.imageKey;

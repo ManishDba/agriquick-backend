@@ -1,0 +1,159 @@
+// Product validators: (data) => { value, errors }   errors = { field: "CODE" } / { "variants.1.sku": "CODE" }
+import { str, optionalId, isId, pageParams, parseAmount, parseQuantity } from "../../../core/validation.js";
+import { UNITS, GST_RATES, PRODUCT_STATUSES, LIMITS, SORTS } from "../config/product.options.js";
+
+const SKU_RE = /^[A-Z0-9][A-Z0-9._/-]{1,49}$/;
+const BARCODE_RE = /^[0-9A-Za-z-]{4,64}$/;
+const MAX_PACK = 100000;
+
+const readId = (raw, field, code, errors) => {
+  const id = optionalId(raw);
+  if (id !== null && !isId(id)) errors[field] = code;
+  return id;
+};
+
+/** Ek variant (pack size). i = list mein jagah (error path ke liye) */
+const readVariant = (raw, i, errors) => {
+  const v = raw && typeof raw === "object" ? raw : {};
+  const at = (field, code) => (errors[`variants.${i}.${field}`] = code);
+
+  const id = optionalId(v.id);
+  if (id !== null && !isId(id)) at("id", "VARIANT_INVALID");
+
+  const packSize = parseQuantity(v.packSize, MAX_PACK);
+  if (packSize === null || packSize <= 0) at("packSize", "PACK_SIZE_INVALID");
+
+  const name = str(v.name);
+  if (name.length > 60) at("name", "VARIANT_NAME_TOO_LONG");
+
+  const sku = str(v.sku).toUpperCase().replace(/\s+/g, "-");
+  if (sku && !SKU_RE.test(sku)) at("sku", "SKU_INVALID");
+
+  const barcode = str(v.barcode);
+  if (barcode && !BARCODE_RE.test(barcode)) at("barcode", "BARCODE_INVALID");
+
+  const sellingPrice = parseAmount(v.sellingPrice);
+  if (sellingPrice === null || sellingPrice <= 0) at("sellingPrice", "SELLING_PRICE_INVALID");
+  const purchasePrice = str(String(v.purchasePrice ?? "")) === "" ? 0 : parseAmount(v.purchasePrice);
+  if (purchasePrice === null || purchasePrice < 0) at("purchasePrice", "PURCHASE_PRICE_INVALID");
+
+  const status = v.status === undefined ? "active" : v.status;
+  if (!PRODUCT_STATUSES.includes(status)) at("status", "STATUS_INVALID");
+
+  return { id, packSize, name: name || null, sku: sku || null, barcode: barcode || null, sellingPrice, purchasePrice, status };
+};
+
+/** Product ke fields. partial = update (sirf bheji gayi) */
+const readProduct = (data, { partial }) => {
+  const errors = {};
+  const value = {};
+  const has = (f) => !partial || data[f] !== undefined;
+
+  if (has("name")) {
+    value.name = str(data.name);
+    if (!value.name) errors.name = "PRODUCT_NAME_REQUIRED";
+    else if (value.name.length < 2 || value.name.length > 200) errors.name = "PRODUCT_NAME_INVALID";
+  }
+  if (has("description")) {
+    value.description = str(data.description) || null;
+    if (value.description && value.description.length > 5000) errors.description = "DESCRIPTION_TOO_LONG";
+  }
+  if (has("categoryId")) {
+    value.categoryId = readId(data.categoryId, "categoryId", "CATEGORY_INVALID", errors);
+    if (value.categoryId === null && !errors.categoryId) errors.categoryId = "CATEGORY_REQUIRED";
+  }
+  if (has("brandId")) value.brandId = readId(data.brandId, "brandId", "BRAND_INVALID", errors);
+  if (has("supplierId")) value.supplierId = readId(data.supplierId, "supplierId", "SUPPLIER_INVALID", errors);
+  if (has("unit")) {
+    value.unit = data.unit ?? "kg";
+    if (!UNITS.includes(value.unit)) errors.unit = "UNIT_INVALID";
+  }
+  if (has("gstRate")) {
+    value.gstRate = data.gstRate === undefined || data.gstRate === "" ? 0 : Number(data.gstRate);
+    if (!GST_RATES.includes(value.gstRate)) errors.gstRate = "GST_RATE_INVALID";
+  }
+  if (has("taxInclusive")) {
+    value.taxInclusive = data.taxInclusive === undefined ? true : data.taxInclusive;
+    if (typeof value.taxInclusive !== "boolean") errors.taxInclusive = "TAX_INCLUSIVE_INVALID";
+  }
+  if (has("status")) {
+    value.status = data.status ?? "active";
+    if (!PRODUCT_STATUSES.includes(value.status)) errors.status = "STATUS_INVALID";
+  }
+
+  // Variants: banate waqt zaroori (kam se kam 1); update mein bheje to poori list (jo na ho wo hata)
+  if (has("variants")) {
+    if (!Array.isArray(data.variants) || data.variants.length === 0) errors.variants = "VARIANTS_REQUIRED";
+    else if (data.variants.length > LIMITS.variants) errors.variants = "VARIANTS_TOO_MANY";
+    else {
+      value.variants = data.variants.map((v, i) => readVariant(v, i, errors));
+      // Ek product mein ek pack size / SKU / barcode ek hi baar
+      const seen = { packSize: new Map(), sku: new Map(), barcode: new Map() };
+      value.variants.forEach((v, i) => {
+        for (const field of ["packSize", "sku", "barcode"]) {
+          const key = field === "packSize" ? v.packSize : v[field]?.toUpperCase();
+          if (key === null || key === undefined) continue;
+          if (seen[field].has(key)) errors[`variants.${i}.${field}`] = "VARIANT_DUPLICATE";
+          else seen[field].set(key, i);
+        }
+      });
+    }
+  }
+
+  if (partial && !Object.keys(value).length && !Object.keys(errors).length) errors.body = "UPDATE_EMPTY";
+  return { value, errors };
+};
+
+export const createProductValidator = (data) => {
+  const { value, errors } = readProduct(data, { partial: false });
+  value.shopId = readId(data.shopId, "shopId", "SHOP_INVALID", errors); // sirf platform ke liye maana jata hai
+  return { value, errors };
+};
+
+export const updateProductValidator = (data) => readProduct(data, { partial: true });
+
+export const productStatusValidator = (data) => {
+  const errors = {};
+  if (!PRODUCT_STATUSES.includes(data.status)) errors.status = "STATUS_INVALID";
+  return { value: { status: data.status }, errors };
+};
+
+/** Shop admin: global product ke variant ka apna daam. Khaali = global daam. */
+export const shopPriceValidator = (data) => {
+  const errors = {};
+  const read = (field, code) => {
+    if (data[field] === undefined || data[field] === null || data[field] === "") return null;
+    const n = parseAmount(data[field]);
+    if (n === null || n < 0 || (field === "sellingPrice" && n === 0)) errors[field] = code;
+    return n;
+  };
+  const value = {
+    sellingPrice: read("sellingPrice", "SELLING_PRICE_INVALID"),
+    purchasePrice: read("purchasePrice", "PURCHASE_PRICE_INVALID"),
+    isAvailable: data.isAvailable === undefined ? true : data.isAvailable,
+  };
+  if (typeof value.isAvailable !== "boolean") errors.isAvailable = "AVAILABLE_INVALID";
+  return { value, errors };
+};
+
+/** Khoj, filters, sorting, pagination */
+export const listProductsQueryValidator = (query) => {
+  const errors = {};
+  const search = str(query.search).slice(0, 100);
+  const status = str(query.status);
+  const scope = str(query.scope) || "all";
+  const sort = str(query.sort) || "newest";
+  const ids = {};
+  for (const [field, code] of [
+    ["categoryId", "CATEGORY_INVALID"],
+    ["brandId", "BRAND_INVALID"],
+    ["supplierId", "SUPPLIER_INVALID"],
+    ["shopId", "SHOP_INVALID"],
+  ]) {
+    ids[field] = readId(query[field], field, code, errors);
+  }
+  if (status && !PRODUCT_STATUSES.includes(status)) errors.status = "STATUS_INVALID";
+  if (!["all", "global", "shop"].includes(scope)) errors.scope = "SCOPE_INVALID";
+  if (!SORTS.includes(sort)) errors.sort = "SORT_INVALID";
+  return { value: { search: search || undefined, status: status || undefined, scope, sort, ...ids, ...pageParams(query) }, errors };
+};

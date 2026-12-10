@@ -11,14 +11,46 @@ import { Shop } from "../src/modules/shops/index.js";
 import { createOtp } from "../src/modules/authentication/services/otp.service.js";
 import { removeFile } from "../src/core/storage.js";
 import Category from "../src/modules/categories/models/category.model.js";
+import Brand from "../src/modules/brands/models/brand.model.js";
+import Supplier from "../src/modules/suppliers/models/supplier.model.js";
+import SupplierTransaction from "../src/modules/suppliers/models/supplierTransaction.model.js";
+import { Product, ProductImage } from "../src/modules/products/models/index.js";
+import { StockItem, StockMovement, InventorySetting } from "../src/modules/inventory/models/index.js";
+import { PurchaseOrder, PurchaseOrderItem, PurchaseReceipt, PurchaseReceiptItem, PurchasePayment } from "../src/modules/purchases/models/index.js";
 
 export const DOMAIN = "@agriquick.test";
-export { sequelize, User, Role, Permission, OtpCode, Shop, Category, createOtp };
+export { sequelize, User, Role, Permission, OtpCode, Shop, Category, Brand, Supplier, createOtp };
 
 export const cleanup = async () => {
   await OtpCode.destroy({ where: { identifier: { [Op.like]: `%${DOMAIN}` } } });
   await User.destroy({ where: { email: { [Op.like]: `%${DOMAIN}` } } });
   const testShops = await Shop.findAll({ where: { slug: { [Op.like]: "test-shop-%" } } });
+  // Test purchases (test shops ki): stock/suppliers/products se PEHLE (RESTRICT)
+  const testPos = await PurchaseOrder.findAll({ where: { shopId: testShops.map((s) => s.id) }, attributes: ["id"] });
+  const poIds = testPos.map((p) => p.id);
+  const receiptIds = (await PurchaseReceipt.findAll({ where: { purchaseOrderId: poIds }, attributes: ["id"] })).map((r) => r.id);
+  await PurchaseReceiptItem.destroy({ where: { receiptId: receiptIds } });
+  await PurchaseReceipt.destroy({ where: { id: receiptIds } });
+  await PurchasePayment.destroy({ where: { purchaseOrderId: poIds } });
+  await PurchaseOrderItem.destroy({ where: { purchaseOrderId: poIds } });
+  await PurchaseOrder.destroy({ where: { id: poIds } });
+  // Test stock (test shops ka, ya test products ka): products se PEHLE (RESTRICT)
+  const testStockWhere = {
+    [Op.or]: [
+      { shopId: testShops.map((s) => s.id) },
+      { productId: { [Op.in]: sequelize.literal(`(SELECT id FROM products WHERE slug LIKE 'test-%')`) } },
+    ],
+  };
+  await StockMovement.destroy({ where: testStockWhere });
+  await StockItem.destroy({ where: testStockWhere });
+  await InventorySetting.destroy({ where: { shopId: testShops.map((s) => s.id) } });
+  // Test products (naam "Test ..." ya test shop ke): variants/images/daam cascade se; image files hatao
+  const testProducts = await Product.findAll({
+    where: { [Op.or]: [{ slug: { [Op.like]: "test-%" } }, { shopId: testShops.map((s) => s.id) }] }, // categories/brands se PEHLE (RESTRICT)
+    include: [{ model: ProductImage, as: "images" }],
+  });
+  for (const p of testProducts) for (const img of p.images) await removeFile(img.imageKey);
+  await Product.destroy({ where: { id: testProducts.map((p) => p.id) } });
   // Test categories (naam "Test ..." ya test shop ki): pehle parent hatao (RESTRICT), phir image + row
   const testCats = {
     [Op.or]: [{ slug: { [Op.like]: "test-%" } }, { shopId: testShops.map((s) => s.id) }],
@@ -26,6 +58,14 @@ export const cleanup = async () => {
   for (const c of await Category.findAll({ where: testCats })) await removeFile(c.imageKey);
   await Category.update({ parentId: null }, { where: testCats });
   await Category.destroy({ where: testCats });
+  // Test brands (naam "Test ..." ya test shop ke)
+  const testBrands = { [Op.or]: [{ slug: { [Op.like]: "test-%" } }, { shopId: testShops.map((s) => s.id) }] };
+  for (const b of await Brand.findAll({ where: testBrands })) await removeFile(b.logoKey);
+  await Brand.destroy({ where: testBrands });
+  // Test suppliers (test shops ke): pehle khata, phir supplier (RESTRICT)
+  const testSuppliers = await Supplier.findAll({ where: { shopId: testShops.map((s) => s.id) }, attributes: ["id"] });
+  await SupplierTransaction.destroy({ where: { supplierId: testSuppliers.map((s) => s.id) } });
+  await Supplier.destroy({ where: { id: testSuppliers.map((s) => s.id) } });
   for (const shop of testShops) await removeFile(shop.logoKey); // test logo files bhi
   await Shop.destroy({ where: { slug: { [Op.like]: "test-shop-%" } } });
   const testRoles = await Role.findAll({ where: { key: { [Op.like]: "TEST_%" } } });

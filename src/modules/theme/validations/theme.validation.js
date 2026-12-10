@@ -1,7 +1,7 @@
 // Theme settings validator. Sirf jaani-pehchaani fields bachti hain; khaali/null = default use karo.
 // errors = { "colors.light.primary": "COLOR_INVALID", ... }
 // Upload wali cheezein (logo, favicon, banner image) yahan nahi aati: wo asset APIs se.
-import { str } from "../../../core/validation.js";
+import { str, parseHttpUrl } from "../../../core/validation.js";
 import { MODES, COLOR_KEYS, FONT_KEYS, LAYOUT, RADIUS_LIMITS, BANNER_LIMIT } from "../config/theme.options.js";
 
 const HEX_RE = /^#[0-9a-f]{6}$/i;
@@ -14,12 +14,7 @@ const safeLink = (raw) => {
   if (!link) return "";
   if (link.length > 300) return null;
   if (link.startsWith("/") && !link.startsWith("//")) return link;
-  try {
-    const url = new URL(link);
-    return ["https:", "http:"].includes(url.protocol) ? url.toString() : null;
-  } catch {
-    return null;
-  }
+  return parseHttpUrl(link);
 };
 
 /**

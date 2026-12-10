@@ -7,6 +7,12 @@ import authentication from "./authentication/index.js";
 import access from "./access/index.js";
 import theme from "./theme/index.js";
 import categories from "./categories/index.js";
+import brands from "./brands/index.js";
+import suppliers from "./suppliers/index.js";
+import products from "./products/index.js";
+import inventory from "./inventory/index.js";
+import purchases from "./purchases/index.js";
+import cart from "./cart/index.js";
 
 const modules = [
   health,
@@ -15,7 +21,12 @@ const modules = [
   access, // users, roles, permissions (FEATURE_ACCESS=false se band)
   theme, // platform + shop theme (FEATURE_THEME=false se band)
   categories, // nested categories, global + shop (FEATURE_CATEGORIES=false se band)
-  // products,
+  brands, // global + shop brands (FEATURE_BRANDS=false se band)
+  suppliers, // shop ke suppliers + khata (FEATURE_SUPPLIERS=false se band)
+  products, // global catalog + shop products, variants, shop daam (FEATURE_PRODUCTS=false se band)
+  inventory, // shop-wise stock, itihaas, low stock (FEATURE_INVENTORY=false se band)
+  purchases, // purchase orders + maal aana (FEATURE_PURCHASES=false se band)
+  cart, // customer ki cart + wishlist (FEATURE_CART=false se band)
   // orders,
   // payments,
 ];

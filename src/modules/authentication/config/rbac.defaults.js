@@ -4,8 +4,15 @@
 
 export const DEFAULT_PERMISSIONS = [
   { key: "category.manage", group: "category", description: "Categories banana/badalna (platform: global, shop: apni)" },
+  { key: "brand.manage", group: "brand", description: "Brands banana/badalna (platform: global, shop: apne)" },
+  { key: "supplier.manage", group: "supplier", description: "Suppliers aur unka khata (platform: sab, shop: apne)" },
   { key: "product.create", group: "product", description: "Naya product banana" },
   { key: "product.update", group: "product", description: "Product badalna" },
+  { key: "inventory.view", group: "inventory", description: "Stock aur uska itihaas dekhna (apni shop)" },
+  { key: "inventory.manage", group: "inventory", description: "Stock jodna/ghatana/ginti, min level, stock settings" },
+  { key: "purchase.view", group: "purchase", description: "Purchase orders dekhna (apni shop)" },
+  { key: "purchase.manage", group: "purchase", description: "Purchase order banana, maal lena, supplier payment" },
+  { key: "cart.manage", group: "cart", description: "Apni cart aur wishlist (customer, har shop ki alag)" },
   { key: "order.view", group: "order", description: "Orders dekhna (role scope ke hisaab se)" },
   { key: "order.create", group: "order", description: "Order dena" },
   { key: "order.manage", group: "order", description: "Order status sambhalna" },
@@ -41,8 +48,14 @@ export const DEFAULT_ROLES = [
     scope: "shop",
     permissions: [
       "category.manage", // sirf apni shop ki (global padh sakta hai)
+      "brand.manage", // sirf apni shop ke (global padh sakta hai)
+      "supplier.manage", // sirf apni shop ke
       "product.create",
       "product.update",
+      "inventory.view",
+      "inventory.manage",
+      "purchase.view",
+      "purchase.manage",
       "order.view",
       "order.manage",
       "delivery.assign",
@@ -58,7 +71,7 @@ export const DEFAULT_ROLES = [
     key: ROLE_KEYS.CUSTOMER,
     name: "Customer",
     scope: "self",
-    permissions: ["order.view", "order.create"],
+    permissions: ["cart.manage", "order.view", "order.create"],
   },
   {
     key: ROLE_KEYS.DELIVERY_PARTNER,

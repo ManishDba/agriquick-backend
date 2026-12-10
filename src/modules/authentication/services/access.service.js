@@ -25,6 +25,22 @@ export const assertShopActive = (ctx) => {
   }
 };
 
+// ---------- Global + shop records (categories, brands...) ----------
+// shopId null = global (platform banata hai, sab shops dekhti hain); warna sirf us shop ka.
+//   platform -> sab dekhe/badle;  shop -> global + apni dekhe, sirf apni badle
+
+/** Ye global/shop record user dekh sakta hai? */
+export const canSeeShared = (user, record) =>
+  isPlatform(user) || record.shopId === null || Number(record.shopId) === Number(user.shopId);
+
+/** Badal sakta hai? (global sirf platform) */
+export const canEditShared = (user, record) =>
+  isPlatform(user) || (record.shopId !== null && Number(record.shopId) === Number(user.shopId));
+
+/** Sequelize where: user ko dikhne wale global/shop records */
+export const sharedVisibleWhere = (user, Op) =>
+  isPlatform(user) ? {} : { [Op.or]: [{ shopId: null }, { shopId: user.shopId }] };
+
 /** Kya user is shop ka private data dekh sakta hai? */
 export const canAccessShop = (user, shopId) => {
   if (!user || shopId === null || shopId === undefined) return false;

@@ -1,0 +1,18 @@
+// Stock badlaav ke prakaar aur unki wajah (reason). Frontend bhi yahi list rakhta hai
+// (agriquick-frontend/src/modules/inventory/config/inventoryOptions.js) - dono saath badlo.
+//   add    -> stock badhta hai
+//   remove -> stock ghatta hai
+//   set    -> gina hua asli number (stock count); farak movement mein darj
+export const MOVEMENT_REASONS = {
+  add: ["purchase", "opening", "customer_return", "transfer_in", "correction", "other"],
+  remove: ["sale", "damaged", "expired", "supplier_return", "transfer_out", "correction", "other"],
+  set: ["stock_count", "correction"],
+};
+
+export const MOVEMENT_TYPES = Object.keys(MOVEMENT_REASONS);
+export const ALL_REASONS = [...new Set(Object.values(MOVEMENT_REASONS).flat())];
+
+// List filter: stock ki haalat
+export const STOCK_STATUSES = ["in_stock", "low", "out"];
+
+export const MAX_QUANTITY = 10_000_000; // ek movement / stock ki upar ki seema

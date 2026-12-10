@@ -26,6 +26,47 @@ export const normalizePhone = (raw) => {
   return null;
 };
 
+/** http/https URL (saaf roop mein) ya null. javascript:, data: jaise kabhi nahi. */
+export const parseHttpUrl = (raw, maxLength = 300) => {
+  const text = str(raw);
+  if (!text || text.length > maxLength) return null;
+  try {
+    const url = new URL(text);
+    return ["https:", "http:"].includes(url.protocol) ? url.toString() : null;
+  } catch {
+    return null;
+  }
+};
+
+const MAX_AMOUNT = 9_999_999_999.99;
+
+/** Rupaye: "1,250.50" / 1250.5 -> 1250.5 (2 decimal tak). Galat ya bahut bada -> null. Minus bhi padhta hai. */
+export const parseAmount = (raw) => {
+  const text = String(raw ?? "").replace(/[,\s₹]/g, "");
+  if (!/^-?\d+(\.\d{1,2})?$/.test(text)) return null;
+  const n = Number(text);
+  return Math.abs(n) <= MAX_AMOUNT ? n : null;
+};
+
+/** Maatra (pack size, stock): "1,250.5" -> 1250.5, 3 decimal tak, 0 ya upar. Galat / max se upar -> null */
+export const parseQuantity = (raw, max = 10_000_000) => {
+  const text = String(raw ?? "").replace(/[,\s]/g, "");
+  if (!/^\d+(\.\d{1,3})?$/.test(text)) return null;
+  const n = Number(text);
+  return n <= max ? n : null;
+};
+
+/** "2026-12-10" -> "2026-12-10" (asli tareekh ho tabhi). Galat -> null */
+export const parseDate = (raw) => {
+  const text = str(raw);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+  const d = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === text ? text : null;
+};
+
+/** Aaj ki tareekh (YYYY-MM-DD) */
+export const today = () => new Date().toISOString().slice(0, 10);
+
 /** "12" / 12 -> 12. Khaali -> null. Galat -> NaN (validator error dega) */
 export const optionalId = (v) => (v === undefined || v === null || v === "" ? null : Number(v));
 

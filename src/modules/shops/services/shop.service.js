@@ -65,6 +65,18 @@ const assertUnique = async ({ slug, gstNumber }, exceptId) => {
   }
 };
 
+/**
+ * Shop ka kaam (stock, purchases...) kis shop ke liye:
+ *   shop admin -> hamesha apni shop (bheji gayi shopId nazarandaz)
+ *   platform   -> shopId zaroori aur shop maujood ho
+ */
+export const resolveActorShop = async (actor, shopId) => {
+  if (!isPlatform(actor)) return Number(actor.shopId);
+  if (!shopId) throw new AppError("Please choose a shop", 400, { code: "SHOP_REQUIRED" });
+  if (!(await Shop.findByPk(shopId, { attributes: ["id"] }))) throw new AppError("Shop not found", 404, { code: "SHOP_NOT_FOUND" });
+  return Number(shopId);
+};
+
 /** Actor ke scope mein ho to shop, warna 404 */
 const findAccessibleShop = async (actor, id) => {
   if (!canAccessShop(actor, id)) throw notFound();
