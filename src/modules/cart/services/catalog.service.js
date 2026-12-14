@@ -1,6 +1,7 @@
 import { QueryTypes } from "sequelize";
 import sequelize from "../../../config/db.js";
 import { Shop } from "../../shops/index.js";
+import { Product, ProductImage } from "../../products/index.js";
 import { InventorySetting } from "../../inventory/index.js";
 import { descendantIds } from "../../categories/index.js";
 import AppError from "../../../core/AppError.js";
@@ -220,4 +221,14 @@ export const listCatalog = async (actor, { shopId: rawShopId, search, categoryId
     products: await productCards(shopId, actor.id, rows.map((r) => r.id)),
     pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
   };
+};
+
+/** Ek product (customer ka product page): card + vivaran + saari tasveerein. Shop mein na bike to 404 */
+export const getCatalogProduct = async (actor, productId, { shopId: rawShopId }) => {
+  const shopId = await resolveShoppingShop(actor, rawShopId);
+  const product = await Product.findOne({ where: { id: productId, status: "active" }, attributes: ["id", "description", "shopId"], include: [{ model: ProductImage, as: "images", attributes: ["url", "sortOrder", "id"] }] });
+  const [card] = product && (product.shopId === null || product.shopId === shopId) ? await productCards(shopId, actor.id, [productId]) : [];
+  if (!card) throw new AppError("Product not found", 404, { code: "PRODUCT_NOT_FOUND" });
+  const images = product.images.slice().sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id).map((i) => i.url);
+  return { shopId, product: { ...card, description: product.description || null, images } };
 };

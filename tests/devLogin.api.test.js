@@ -32,15 +32,8 @@ test("DEV_LOGIN band ho to route hi nahi (404) aur options mein flag nahi", asyn
   }
 });
 
-test("production mein DEV_LOGIN=true ho tab bhi band", async () => {
-  const srv = await startServer(5094, { DEV_LOGIN: "true", NODE_ENV: "production" });
-  try {
-    const res = await srv.api("/auth/dev/login", { method: "POST", body: { email: DEMO } });
-    assert.equal(res.status, 404);
-    assert.equal(res.setCookie, null);
-  } finally {
-    srv.stop();
-  }
+test("production mein DEV_LOGIN=true ho to server chalta hi nahi (production env jaanch)", async () => {
+  await assert.rejects(startServer(5094, { DEV_LOGIN: "true", NODE_ENV: "production" }), /DEV_LOGIN must be off in production/);
 });
 
 test("development: demo account khulta hai; asli account, anjaan ya blocked nahi", async () => {

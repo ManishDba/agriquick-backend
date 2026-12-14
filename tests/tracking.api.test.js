@@ -51,7 +51,7 @@ const custNotes = () => Notification.findAll({ where: { userId: ids.cust, type: 
 
 before(async () => {
   await cleanup();
-  srv = await startServer(5079);
+  srv = await startServer(5079, { DELIVERY_PROOF_REQUIRED: "false" }); // OTP / proof ke saath pahunchna: proof.api.test
   ({ api, login } = srv);
   shopA = await Shop.create({ name: "Test Shop Trk A", slug: "test-shop-trk-a", phone: "+919822000111" });
   shopB = await Shop.create({ name: "Test Shop Trk B", slug: "test-shop-trk-b" });

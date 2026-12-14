@@ -31,6 +31,25 @@ const readText = (raw, field, max, errors) => {
   return text || null;
 };
 
+/** Address book: { label?, name, phone, address, landmark?, city, state, pincode, isDefault? } (wahi niyam jo order ke pate ka) */
+export const addressValidator = (data, { partial = false } = {}) => {
+  const errors = {};
+  const raw = data || {};
+  const { value, errors: own } = readFields(raw, ADDRESS_RULES, { partial });
+  Object.assign(errors, own);
+  if (errors.body === "UPDATE_EMPTY" && (raw.isDefault !== undefined || raw.label !== undefined)) delete errors.body; // sirf default / label badla
+  if (raw.label !== undefined) {
+    value.label = str(raw.label) || null;
+    if (value.label && value.label.length > 40) errors.label = "LABEL_TOO_LONG";
+  }
+  if (raw.isDefault !== undefined) {
+    if (typeof raw.isDefault !== "boolean") errors.isDefault = "VALUE_INVALID";
+    else value.isDefault = raw.isDefault;
+  }
+  return { value, errors };
+};
+export const addressUpdateValidator = (data) => addressValidator(data, { partial: true });
+
 /**
  * POST /orders (cart se order):
  *   { shopId?, requestId, fulfillment, paymentMethod?, deliveryAddress?, billingSameAsDelivery?, billingAddress?, note? }

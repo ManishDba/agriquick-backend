@@ -11,6 +11,12 @@ import {
   seedSuperAdmin,
 } from "../modules/authentication/services/rbacSeed.service.js";
 
+// Production: schema badalne se pehle backup zaroori (npm run db:backup) - bina --confirm ke nahi chalega
+if (process.env.NODE_ENV === "production" && !process.argv.includes("--confirm")) {
+  console.error("Production database: pehle backup lo (npm run db:backup), phir chalao: npm run db:setup -- --confirm");
+  process.exit(1);
+}
+
 try {
   console.log(`Modules: ${modules.map((m) => m.name).join(", ")}`);
 

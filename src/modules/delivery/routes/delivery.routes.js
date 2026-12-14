@@ -1,6 +1,7 @@
 import { Router } from "express";
 import validate, { validateId } from "../../../middlewares/validate.js";
-import { imageUpload } from "../../../middlewares/upload.js";
+import { imageUpload, imagesUpload } from "../../../middlewares/upload.js";
+import { MAX_PROOF_PHOTOS } from "../config/delivery.options.js";
 import { authenticate, authorize, authorizeAny } from "../../authentication/index.js";
 import * as v from "../validations/delivery.validation.js";
 import * as c from "../controllers/delivery.controller.js";
@@ -12,6 +13,8 @@ import * as c from "../controllers/delivery.controller.js";
 //   partner khud (/me): delivery.update (kadam, live GPS sahmati + ping)
 //   tracking: customer (order.view, apna), shop (delivery.assign), partner (delivery.update, jisko mila)
 //   ghar ki location (drop pin): customer khud, apni marzi se
+//   delivery proof: partner confirm (OTP + receiver + photos / signature, multipart); dekhna: shop (order.manage /
+//   delivery.assign), customer (apna), partner (jisne pahunchaya); naya OTP: customer / shop
 const router = Router();
 router.use(authenticate);
 
@@ -46,11 +49,20 @@ router.post("/me/assignments/:id/accept", self, validateId(), c.accept);
 router.post("/me/assignments/:id/reject", self, validateId(), validate(v.rejectValidator), c.reject);
 router.post("/me/assignments/:id/status", self, validateId(), validate(v.trackingStatusValidator), c.deliveryStatus);
 router.patch("/me/location-sharing", self, validate(v.locationSharingValidator), c.locationSharing);
+const proofUpload = imagesUpload([
+  { name: "photos", maxCount: MAX_PROOF_PHOTOS },
+  { name: "signature", maxCount: 1 },
+]);
+router.post("/me/assignments/:id/confirm", self, validateId(), proofUpload, validate(v.confirmDeliveryValidator), c.confirm);
 router.post("/me/location", self, validate(v.locationValidator), c.location);
 
 const viewTracking = authorizeAny("order.view", "delivery.assign", "delivery.update");
 router.get("/orders/:orderId/tracking", viewTracking, validateId("orderId"), c.getTracking);
 router.put("/orders/:orderId/drop-location", authorize("order.view"), validateId("orderId"), validate(v.locationValidator), c.setDrop);
 router.delete("/orders/:orderId/drop-location", authorize("order.view"), validateId("orderId"), c.removeDrop);
+const viewProof = authorizeAny("order.view", "order.manage", "delivery.assign", "delivery.update");
+router.get("/orders/:orderId/proof", viewProof, validateId("orderId"), c.getProof);
+router.get("/orders/:orderId/proof/files/:fileId", viewProof, validateId("orderId"), validateId("fileId"), c.proofFile);
+router.post("/orders/:orderId/delivery-otp", authorizeAny("order.view", "order.manage", "delivery.assign"), validateId("orderId"), c.regenerateOtp);
 
 export default router;

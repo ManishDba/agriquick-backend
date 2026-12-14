@@ -31,14 +31,6 @@ export const maxActiveAssignments = () => {
   return Number.isInteger(n) && n >= 1 && n <= 50 ? n : 5;
 };
 
-// Naye assignment par app ke alawa sandesh bhi (reminders wale providers): .env ASSIGNMENT_NOTIFY_CHANNELS=sms,whatsapp
-const channelsFrom = (value) =>
-  (value || "")
-    .split(",")
-    .map((c) => c.trim().toLowerCase())
-    .filter((c) => ["sms", "whatsapp", "email"].includes(c));
-export const assignmentNotifyChannels = () => channelsFrom(process.env.ASSIGNMENT_NOTIFY_CHANNELS);
-
 // ---------- Delivery tracking ----------
 // Assignment par delivery ki haalat (order ke status se alag, zyada baarik):
 // ASSIGNED -> ACCEPTED -> PICKED_UP (order OUT_FOR_DELIVERY, stock bika) -> IN_TRANSIT -> ARRIVING -> DELIVERED
@@ -67,7 +59,22 @@ export const locationRetentionHours = () => {
 };
 export const TRAIL_LIMIT = 500;
 
-// Customer ko delivery ki suchna app ke alawa (SMS / WhatsApp / email): .env TRACKING_NOTIFY_CHANNELS=sms
-// Sirf in kadmon par (raste ke har kadam par SMS nahi)
-export const TRACKING_EXTERNAL_STATUSES = ["PICKED_UP", "ARRIVING", "DELIVERED", "FAILED"];
-export const trackingNotifyChannels = () => channelsFrom(process.env.TRACKING_NOTIFY_CHANNELS);
+// Customer ko SMS / WhatsApp / email kin kadmon par: notifications ke templates (delivery.status.*) + user ki pasand
+
+// ---------- Delivery proof & confirmation ----------
+// Ghar delivery ka "pahuncha" sirf proof ke saath (customer ka OTP + receiver). .env DELIVERY_PROOF_REQUIRED=false
+// se purana seedha "pahuncha" (bina OTP) - sirf jaanch / chhoti dukaan ke liye.
+export const deliveryProofRequired = () => (process.env.DELIVERY_PROOF_REQUIRED || "true").toLowerCase() !== "false";
+// Photo zaroori? .env DELIVERY_PHOTO_REQUIRED=true (default: nahi)
+export const deliveryPhotoRequired = () => (process.env.DELIVERY_PHOTO_REQUIRED || "false").toLowerCase() === "true";
+const intEnv = (name, def, min, max) => {
+  const n = Number.parseInt(process.env[name], 10);
+  return Number.isInteger(n) && n >= min && n <= max ? n : def;
+};
+// OTP: kitne ank (default 4, farmer phone par aasaani se bata sake), kitni galat koshish (default 5) phir band
+export const otpLength = () => intEnv("DELIVERY_OTP_LENGTH", 4, 4, 8);
+export const otpMaxAttempts = () => intEnv("DELIVERY_OTP_MAX_ATTEMPTS", 5, 3, 10);
+export const MAX_PROOF_PHOTOS = 3;
+// Saaman kisne liya
+export const RECEIVER_RELATIONS = ["SELF", "FAMILY", "NEIGHBOUR", "WORKER", "GUARD", "OTHER"];
+export const PROOF_LIMITS = { receiverName: 100, note: 500 };

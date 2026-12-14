@@ -1,4 +1,5 @@
 import { verifyAccessToken } from "../services/token.service.js";
+import { setActor } from "../../../core/requestContext.js";
 import { loadUserContext } from "../services/userContext.service.js";
 import { authConfig } from "../config/auth.config.js";
 import AppError from "../../../core/AppError.js";
@@ -39,11 +40,22 @@ export const authenticate = async (req, res, next) => {
   }
 
   req.user = user;
+  setActor(user); // audit log: is request ka actor
   if (user.role.scope === "shop") {
     if (!user.shopId) throw new AppError("No shop is linked to your account", 403, { code: "NO_SHOP_LINKED" });
     assertShopActive(user); // shop band -> staff ka kaam turant ruke
     req.shopId = String(user.shopId);
   }
 
+  next();
+};
+
+/** Login ho to req.user (warna bhi aage) - jaise logout (audit mein kaun) */
+export const optionalAuthenticate = async (req, res, next) => {
+  try {
+    await authenticate(req, res, () => {});
+  } catch {
+    // login nahi / token purana: koi baat nahi
+  }
   next();
 };

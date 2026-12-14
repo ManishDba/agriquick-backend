@@ -1,6 +1,7 @@
 import * as partners from "../services/partner.service.js";
 import * as assignment from "../services/assignment.service.js";
 import * as tracking from "../services/tracking.service.js";
+import * as proof from "../services/proof.service.js";
 
 const send = (res, partner, status = 200) => res.status(status).json({ success: true, partner });
 
@@ -37,3 +38,20 @@ export const location = async (req, res) => res.json({ success: true, ...(await 
 export const getTracking = async (req, res) => res.json({ success: true, tracking: await tracking.getTracking(req.user, req.params.orderId) });
 export const setDrop = async (req, res) => res.json({ success: true, tracking: await tracking.setDropLocation(req.user, req.params.orderId, req.validated) });
 export const removeDrop = async (req, res) => res.json({ success: true, tracking: await tracking.removeDropLocation(req.user, req.params.orderId) });
+
+// delivery proof
+export const confirm = async (req, res) => res.status(201).json({ success: true, proof: await proof.confirmDelivery(req.user, req.params.id, req.validated, req.images) });
+export const getProof = async (req, res) => res.json({ success: true, proof: await proof.getProof(req.user, req.params.orderId) });
+export const regenerateOtp = async (req, res) => res.json({ success: true, ...(await proof.regenerateOtp(req.user, req.params.orderId)) });
+/** Proof ki photo / signature: sirf pahunch jaanch ke baad, cache nahi, browser type na badle */
+export const proofFile = async (req, res) => {
+  const file = await proof.readProofFile(req.user, req.params.orderId, req.params.fileId);
+  res.set({
+    "Content-Type": file.mime,
+    "Content-Disposition": `inline; filename="${file.name}"`,
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'",
+  });
+  res.send(file.buffer);
+};

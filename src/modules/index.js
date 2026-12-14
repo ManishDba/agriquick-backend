@@ -20,6 +20,13 @@ import khata from "./khata/index.js";
 import collections from "./collections/index.js";
 import notifications from "./notifications/index.js";
 import delivery from "./delivery/index.js";
+import reviews from "./reviews/index.js";
+import reports from "./reports/index.js";
+import dashboard from "./dashboard/index.js";
+import audit from "./audit/index.js";
+import offers from "./offers/index.js";
+import complaints from "./complaints/index.js";
+import platform from "./platform/index.js";
 
 const modules = [
   health,
@@ -41,6 +48,13 @@ const modules = [
   collections, // payment history + due reminders (FEATURE_COLLECTIONS=false se band)
   notifications, // app ke andar suchnayein (bell)
   delivery, // delivery partners, order assign, partner ki deliveries (FEATURE_DELIVERY=false se band)
+  reviews, // customer reviews + ratings, shop ka jawab, moderation (FEATURE_REVIEWS=false se band)
+  reports, // reports & analytics + kharche, PDF / Excel (FEATURE_REPORTS=false se band)
+  dashboard, // role-wise dashboards + widgets + user ki banawat (FEATURE_DASHBOARD=false se band)
+  audit, // activity + audit logs (sirf padhna; likhna apne aap) (FEATURE_AUDIT=false se band)
+  offers, // offers / promotions (FEATURE_OFFERS=false se band)
+  complaints, // customer complaints / support (FEATURE_COMPLAINTS=false se band)
+  platform, // super admin panel: settings, modules switch, plans, announcements (hamesha chalu, sirf SUPER_ADMIN)
 ];
 
 export default modules;

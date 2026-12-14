@@ -1,6 +1,6 @@
 import { Router } from "express";
 import validate from "../../../middlewares/validate.js";
-import { authenticate } from "../middlewares/authenticate.js";
+import { authenticate, optionalAuthenticate } from "../middlewares/authenticate.js";
 import { otpRequestLimiter, otpVerifyLimiter } from "../middlewares/rateLimits.js";
 import * as v from "../validations/auth.validation.js";
 import * as auth from "../controllers/auth.controller.js";
@@ -15,7 +15,7 @@ router.post("/otp/verify", otpVerifyLimiter, validate(v.verifyOtpValidator), aut
 
 // ---- Logged-in user ----
 router.get("/me", authenticate, auth.me);
-router.post("/logout", auth.logout);
+router.post("/logout", optionalAuthenticate, auth.logout);
 router.post("/logout-all", authenticate, auth.logoutAll);
 router.patch("/me/preferences", authenticate, validate(v.preferencesValidator), auth.updatePreferences);
 router.patch("/me/profile", authenticate, validate(v.profileValidator), auth.updateProfile);

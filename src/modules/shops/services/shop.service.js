@@ -21,6 +21,11 @@ const serializeShop = (s, extra = {}) => ({
   name: s.name,
   slug: s.slug,
   status: s.status,
+  statusReason: s.statusReason,
+  statusChangedAt: s.statusChangedAt,
+  plan: s.plan,
+  planStatus: s.planStatus,
+  planExpiresAt: s.planExpiresAt,
   ownerName: s.ownerName,
   email: s.email,
   phone: s.phone,
@@ -169,11 +174,20 @@ export const updateShop = async (actor, id, changes) => {
 };
 
 /** Chalu/band: sirf platform. Band shop ka staff turant ruk jata hai (authenticate har request par jaanchta hai). */
-export const setShopStatus = async (actor, id, status) => {
+/** Chalu / band / suspend (wajah ke saath). Shop ke admins ko suchna (notifications module, agar load ho) */
+export const setShopStatus = async (actor, id, { status, reason = null }) => {
   assertPlatform(actor);
   const shop = await findAccessibleShop(actor, id);
-  await shop.update({ status });
+  if (shop.status === status && (shop.statusReason || null) === reason) return getShop(actor, shop.id);
+  await shop.update({ status, statusReason: status === "active" ? null : reason, statusChangedAt: new Date(), statusChangedBy: actor.id });
+  for (const listener of statusListeners) await listener({ shop, status, reason, actor });
   return getShop(actor, shop.id);
+};
+
+// Doosre modules (notifications): onShopStatusChange(async ({ shop, status, reason, actor }) => {})
+const statusListeners = [];
+export const onShopStatusChange = (listener) => {
+  statusListeners.push(listener);
 };
 
 /** Naya logo: pehle naya save, phir purana hatao (beech mein fail ho to purana bacha rahe) */

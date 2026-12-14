@@ -1,3 +1,6 @@
+import { logger } from "../core/logger.js";
+import { getContext } from "../core/requestContext.js";
+
 // Saare modules ke errors yahin aate hain -> ek jaisa JSON response:
 //   { success: false, code, message, params?, errors?, retryAfter? }
 // Frontend `code` se Hindi/English message dikhata hai; `message` English fallback hai.
@@ -20,7 +23,8 @@ export const errorHandler = (err, req, res, next) => {
   const statusCode = err.statusCode || err.status || 500;
   // AppError ka message safe hai; anjaana crash (500) ka message chhupao
   const unexpected = statusCode >= 500 && !err.isOperational;
-  if (unexpected) console.error(err);
+  if (unexpected) logger.error("unhandled error", { err, method: req.method, path: req.originalUrl.split("?")[0], userId: req.user?.id ?? null });
+  const requestId = getContext()?.requestId;
 
   const retryAfter = err.retryAfter || err.params?.seconds;
   if (retryAfter && statusCode === 429) res.set("Retry-After", String(retryAfter));
@@ -29,6 +33,7 @@ export const errorHandler = (err, req, res, next) => {
     success: false,
     code: unexpected ? "SERVER_ERROR" : err.code || codeForStatus(statusCode),
     message: unexpected ? "Internal server error" : err.message,
+    ...(unexpected && requestId ? { requestId } : {}), // support ke liye (logs mein yahi id)
     ...(err.params && !unexpected ? { params: err.params } : {}),
     ...(err.details ? { errors: err.details } : {}),
     ...(retryAfter && statusCode === 429 ? { retryAfter } : {}),

@@ -3,7 +3,7 @@
 // value mein sirf allowed fields jaati hain (extra fields chupchap hat jaati hain)
 
 // Users / roles / permissions ke validators: access module mein.
-import { str } from "../../../core/validation.js";
+import { str, normalizePhone } from "../../../core/validation.js";
 
 const CHANNELS = ["email", "sms", "whatsapp"];
 export const THEMES = ["light", "dark", "system"];
@@ -47,9 +47,18 @@ export const preferencesValidator = (data) => {
   return { value, errors };
 };
 
+/** { name?, phone? } - phone khaali = hatao */
 export const profileValidator = (data) => {
   const errors = {};
-  const name = str(data.name);
-  if (name.length < 2 || name.length > 150) errors.name = "NAME_INVALID";
-  return { value: { name }, errors };
+  const value = {};
+  if (data.name !== undefined || data.phone === undefined) {
+    value.name = str(data.name);
+    if (value.name.length < 2 || value.name.length > 150) errors.name = "NAME_INVALID";
+  }
+  if (data.phone !== undefined) {
+    const raw = str(data.phone);
+    value.phone = raw ? normalizePhone(raw) : null;
+    if (raw && !value.phone) errors.phone = "PHONE_INVALID";
+  }
+  return { value, errors };
 };

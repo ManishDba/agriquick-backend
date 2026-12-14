@@ -261,8 +261,15 @@ export const removePhoto = async (actor, id) => {
 // ---------- order history ----------
 const ORDER_GROUPS = { active: ACTIVE_ORDER_STATUSES, delivered: ["DELIVERED"], cancelled: ["CANCELLED"] };
 
-export const partnerOrders = async (userId, { group, page = 1, limit = 20 }) => {
+/** deliveredFrom / deliveredTo (YYYY-MM-DD, IST din): sirf us beech pahunchaye (dashboard) */
+export const partnerOrders = async (userId, { group, deliveredFrom, deliveredTo, page = 1, limit = 20 }) => {
   const where = { deliveryPartnerId: userId, ...(group ? { status: ORDER_GROUPS[group] } : {}) };
+  if (deliveredFrom || deliveredTo) {
+    where.deliveredAt = {
+      ...(deliveredFrom ? { [Op.gte]: new Date(`${deliveredFrom}T00:00:00+05:30`) } : {}),
+      ...(deliveredTo ? { [Op.lt]: new Date(new Date(`${deliveredTo}T00:00:00+05:30`).getTime() + 86_400_000) } : {}),
+    };
+  }
   const { rows, count } = await Order.findAndCountAll({
     where,
     attributes: ["id", "orderNumber", "status", "contactName", "contactPhone", "deliveryAddress", "grandTotal", "amountPaid", "paymentMethod", "paymentStatus", "assignedAt", "deliveredAt", "createdAt", "itemCount"],

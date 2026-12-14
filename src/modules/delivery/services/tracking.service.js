@@ -1,11 +1,12 @@
 import { Op } from "sequelize";
 import sequelize from "../../../config/db.js";
 import AppError from "../../../core/AppError.js";
-import { DeliveryPartner, OrderAssignment, DeliveryEvent, DeliveryLocation, DropLocation } from "../models/index.js";
+import { DeliveryPartner, OrderAssignment, DeliveryEvent, DeliveryLocation, DropLocation, DeliveryProof } from "../models/index.js";
 import { User, isPlatform } from "../../authentication/index.js";
 import { Order, deliveryStatusChange, deliveryFailedReturn, getOrder } from "../../orders/index.js";
 import { Shop } from "../../shops/index.js";
 import { setDeliveryStatus } from "./deliveryEvents.js";
+import { customerOtp } from "./deliveryOtp.js";
 import { syncAvailability, notifyShop } from "./assignment.service.js";
 import { ensureProfile, getMyProfile } from "./partner.service.js";
 import {
@@ -16,6 +17,8 @@ import {
   LOCATION_STALE_SEC,
   TRAIL_LIMIT,
   locationRetentionHours,
+  deliveryProofRequired,
+  otpLength,
 } from "../config/delivery.options.js";
 
 // Delivery tracking:
@@ -38,57 +41,71 @@ const assertPartner = (actor) => {
 };
 
 // ---------- partner: delivery ke kadam ----------
+/** Partner ka assignment (order, phir assignment LOCK) + niyam: ACCEPTED, kram DELIVERY_FLOW, uthane se pehle order taiyar */
+export const lockPartnerStep = async (actor, assignmentId, status, transaction) => {
+  const found = await OrderAssignment.findOne({ where: { id: assignmentId, partnerId: actor.id }, attributes: ["id", "orderId"], transaction });
+  if (!found) throw assignmentNotFound();
+  const order = await Order.findByPk(found.orderId, { lock: transaction.LOCK.UPDATE, transaction });
+  const assignment = await OrderAssignment.findByPk(found.id, { lock: transaction.LOCK.UPDATE, transaction });
+  if (assignment.status !== "ACCEPTED") {
+    throw new AppError("Accept this delivery first", 409, { code: "ASSIGNMENT_NOT_ACCEPTED", params: { status: assignment.status } });
+  }
+  if (!(DELIVERY_FLOW[assignment.deliveryStatus] || []).includes(status)) {
+    throw new AppError("This status change is not allowed", 409, { code: "DELIVERY_STATUS_NOT_ALLOWED", params: { from: assignment.deliveryStatus, to: status } });
+  }
+  if (status === "PICKED_UP" && !["READY", "OUT_FOR_DELIVERY"].includes(order.status)) {
+    throw new AppError("The shop has not packed this order yet", 409, { code: "ORDER_NOT_READY", params: { status: order.status } });
+  }
+  return { order, assignment };
+};
+
+/** Kadam lagao (lockPartnerStep ke baad, usi transaction): haalat + itihaas + suchna -> order ka status (orders module) */
+export const applyPartnerStep = async ({ actor, order, assignment, status, note, reason, point }, transaction) => {
+  // Location sirf tab jab partner ne sahmati di ho (warna jo aaya use chhod do)
+  const profile = await ensureProfile(actor.id, transaction);
+  const where = profile.locationSharing ? point : null;
+
+  // Pehle delivery haalat (orders ka event aaye to listener ko pata ho ki ye partner ka kadam hai)
+  await setDeliveryStatus({ order, assignment, status, actor, note, reason, point: where }, transaction);
+  // Kadam ki location live ping bhi (uthane ke samay ke baad: customer ke raaste mein gine)
+  if (where) await DeliveryLocation.create({ partnerId: actor.id, ...where, recordedAt: new Date() }, { transaction });
+
+  if (status === "PICKED_UP" && order.status === "READY") await deliveryStatusChange(actor, order.id, { status: "OUT_FOR_DELIVERY", note }, { transaction });
+  if (status === "DELIVERED") await deliveryStatusChange(actor, order.id, { status: "DELIVERED", note }, { transaction }); // -> assignment COMPLETED (listener)
+  if (status === "FAILED") {
+    await deliveryFailedReturn(actor, order.id, { note: note ? `Delivery failed (${reason}): ${note}` : `Delivery failed (${reason})` }, { transaction });
+    await assignment.update({ status: "FAILED", otpCipher: null }, { transaction });
+    await syncAvailability(actor.id, transaction);
+    await notifyShop(
+      order.shopId,
+      {
+        type: "delivery.failed",
+        title: `Delivery failed: order ${order.orderNumber}`,
+        link: "/dashboard/assignments",
+        data: { orderId: order.id, orderNumber: order.orderNumber, partnerName: actor.name, reason, note },
+        dedupeKey: `delivery:${assignment.id}:failed`,
+      },
+      transaction
+    );
+  }
+};
+
 /**
  * Partner apne MAANE hue assignment ki haalat badle. Kram DELIVERY_FLOW (beech ke kadam chhod sakta hai).
- * Ek transaction: order + assignment lock -> haalat + itihaas + suchna -> order ka status (orders module).
+ * "Pahuncha" (DELIVERED) proof ke saath hi (proof.service confirmDelivery: OTP + receiver), jab tak
+ * DELIVERY_PROOF_REQUIRED=false na ho.
  */
 export const updateDeliveryStatus = async (actor, assignmentId, { status, note, reason, point }) => {
   assertPartner(actor);
-  const found = await OrderAssignment.findOne({ where: { id: assignmentId, partnerId: actor.id }, attributes: ["id", "orderId"] });
-  if (!found) throw assignmentNotFound();
-
-  await sequelize.transaction(async (transaction) => {
-    const order = await Order.findByPk(found.orderId, { lock: transaction.LOCK.UPDATE, transaction });
-    const assignment = await OrderAssignment.findByPk(found.id, { lock: transaction.LOCK.UPDATE, transaction });
-    if (assignment.status !== "ACCEPTED") {
-      throw new AppError("Accept this delivery first", 409, { code: "ASSIGNMENT_NOT_ACCEPTED", params: { status: assignment.status } });
-    }
-    if (!(DELIVERY_FLOW[assignment.deliveryStatus] || []).includes(status)) {
-      throw new AppError("This status change is not allowed", 409, { code: "DELIVERY_STATUS_NOT_ALLOWED", params: { from: assignment.deliveryStatus, to: status } });
-    }
-    if (status === "PICKED_UP" && !["READY", "OUT_FOR_DELIVERY"].includes(order.status)) {
-      throw new AppError("The shop has not packed this order yet", 409, { code: "ORDER_NOT_READY", params: { status: order.status } });
-    }
-
-    // Location sirf tab jab partner ne sahmati di ho (warna jo aaya use chhod do)
-    const profile = await ensureProfile(actor.id, transaction);
-    const where = profile.locationSharing ? point : null;
-
-    // Pehle delivery haalat (orders ka event aaye to listener ko pata ho ki ye partner ka kadam hai)
-    await setDeliveryStatus({ order, assignment, status, actor, note, reason, point: where }, transaction);
-    // Kadam ki location live ping bhi (uthane ke samay ke baad: customer ke raaste mein gine)
-    if (where) await DeliveryLocation.create({ partnerId: actor.id, ...where, recordedAt: new Date() }, { transaction });
-
-    if (status === "PICKED_UP" && order.status === "READY") await deliveryStatusChange(actor, order.id, { status: "OUT_FOR_DELIVERY", note }, { transaction });
-    if (status === "DELIVERED") await deliveryStatusChange(actor, order.id, { status: "DELIVERED", note }, { transaction }); // -> assignment COMPLETED (listener)
-    if (status === "FAILED") {
-      await deliveryFailedReturn(actor, order.id, { note: note ? `Delivery failed (${reason}): ${note}` : `Delivery failed (${reason})` }, { transaction });
-      await assignment.update({ status: "FAILED" }, { transaction });
-      await syncAvailability(actor.id, transaction);
-      await notifyShop(
-        order.shopId,
-        {
-          type: "delivery.failed",
-          title: `Delivery failed: order ${order.orderNumber}`,
-          link: "/dashboard/assignments",
-          data: { orderId: order.id, orderNumber: order.orderNumber, partnerName: actor.name, reason, note },
-          dedupeKey: `delivery:${assignment.id}:failed`,
-        },
-        transaction
-      );
-    }
+  if (status === "DELIVERED" && deliveryProofRequired()) {
+    throw new AppError("Confirm the delivery with the customer's OTP", 409, { code: "DELIVERY_CONFIRMATION_REQUIRED" });
+  }
+  const orderId = await sequelize.transaction(async (transaction) => {
+    const { order, assignment } = await lockPartnerStep(actor, assignmentId, status, transaction);
+    await applyPartnerStep({ actor, order, assignment, status, note, reason, point }, transaction);
+    return order.id;
   });
-  return getTracking(actor, found.orderId);
+  return getTracking(actor, orderId);
 };
 
 // Purana rasta (/me/orders/:orderId/status, OUT_FOR_DELIVERY / DELIVERED): naye kadmon par
@@ -231,6 +248,9 @@ export const getTracking = async (actor, orderId) => {
   // Ghar ki location: customer (apni), shop, aur abhi wala partner
   const showDrop = viewer.role !== "partner" || (current && current.partnerId === actor.id && current.status === "ACCEPTED");
   const drop = showDrop ? await DropLocation.findByPk(order.id) : null;
+  // Confirmation: customer ko apna delivery OTP (raste mein); sab ko "proof hai?"
+  const otp = viewer.role === "customer" ? await customerOtp(current) : null;
+  const proofAvailable = order.status === "DELIVERED" && (await DeliveryProof.count({ where: { orderId: order.id } })) > 0;
 
   return {
     viewer: viewer.role,
@@ -282,6 +302,10 @@ export const getTracking = async (actor, orderId) => {
     drop: drop && { lat: num(drop.lat), lng: num(drop.lng), accuracy: drop.accuracy, consentAt: drop.consentAt },
     canShareDrop: viewer.role === "customer" && order.fulfillment === "delivery" && !["DELIVERED", "CANCELLED"].includes(order.status),
     refreshSec: LOCATION_MIN_INTERVAL_SEC + 5,
+    otp,
+    proofAvailable,
+    proofRequired: deliveryProofRequired(),
+    otpLength: deliveryProofRequired() ? otpLength() : null,
   };
 };
 

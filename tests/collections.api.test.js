@@ -217,6 +217,15 @@ test("reminder (haath se): preview, recipient / channel niyam, din mein ek (doba
   const email = results.find((r) => r.status === 201).data.results[0].reminder;
   assert.equal(email.recipient, `cust${DOMAIN}`);
   assert.match(email.message, /Your khata at Test Shop Coll A has/); // customer ki bhasha (en)
+  // App ke andar bhi (notifications): ek reminder = ek suchna, 3 click par bhi
+  const inApp = (await u.c.get("/notifications?category=khata")).data.notifications;
+  assert.deepEqual(inApp.map((n) => [n.type, n.link]), [["khata.reminder", "/dashboard/khata"]]);
+  assert.match(inApp[0].content.en.body, /Your khata at Test Shop Coll A has/);
+  // Customer ne khata ka SMS band kiya -> us raaste par reminder nahi
+  await u.c.put("/notifications/preferences", { categories: { khata: { SMS: false } } });
+  assert.equal((await u.a.get(`/collections/reminders/preview?accountId=${ids.ramesh}`)).data.preview.channels.find((c) => c.channel === "sms").optedOut, true);
+  assert.equal((await u.a.post("/collections/reminders", { accountId: ids.ramesh, channels: ["sms"] })).data.errors.channels, "REMINDER_OPTED_OUT");
+  await u.c.put("/notifications/preferences", { categories: { khata: { SMS: true } } });
 
   // Itihaas: shop sab, filters; customer sirf apne
   res = await u.a.get("/collections/reminders");

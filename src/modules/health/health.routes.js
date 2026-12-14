@@ -1,8 +1,9 @@
 import { Router } from "express";
-import { getHealth } from "./health.controller.js";
+import { getHealth, getLive } from "./health.controller.js";
 
 const router = Router();
 
-router.get("/", getHealth);
+router.get("/", getHealth); // readiness (DB samet)
+router.get("/live", getLive); // liveness
 
 export default router;

@@ -26,6 +26,16 @@ export const DEFAULT_PERMISSIONS = [
   { key: "delivery.manage", group: "delivery", description: "Delivery partners banana, badalna, verify, band karna (platform sab, shop apne)" },
   { key: "delivery.assign", group: "delivery", description: "Delivery partner assign karna" },
   { key: "delivery.update", group: "delivery", description: "Delivery status update karna" },
+  { key: "notification.manage", group: "notification", description: "Suchna ke templates (platform) aur EMAIL / SMS / WhatsApp ka itihaas + dobara bhejna (shop admin apni shop ka)" },
+  { key: "review.create", group: "review", description: "Khareede (poore hue order ke) product ka review likhna / badalna / mitana" },
+  { key: "review.reply", group: "review", description: "Apni shop ke reviews dekhna aur jawab dena" },
+  { key: "review.moderate", group: "review", description: "Galat reviews chhupana / wapas dikhana (platform)" },
+  { key: "report.view", group: "report", description: "Reports & analytics dekhna + PDF / Excel (platform sab shops, shop admin apni)" },
+  { key: "expense.manage", group: "report", description: "Shop ke kharche darj karna / badalna / hatana" },
+  { key: "audit.view", group: "audit", description: "Activity / audit logs dekhna + export (platform sab, shop admin apni shop)" },
+  { key: "offer.manage", group: "offer", description: "Offers / promotions sambhalna (platform sab, shop admin apni shop)" },
+  { key: "complaint.create", group: "complaint", description: "Shikayat karna aur apni shikayatein dekhna (customer)" },
+  { key: "complaint.manage", group: "complaint", description: "Shikayatein dekhna, jawab, haalat (platform sab, shop admin apni shop)" },
   { key: "user.view", group: "user", description: "Users dekhna" },
   { key: "user.manage", group: "user", description: "Users banana/block karna" },
   { key: "role.manage", group: "user", description: "Roles aur permissions sambhalna" },
@@ -76,6 +86,13 @@ export const DEFAULT_ROLES = [
       "delivery.manage",
       "delivery.assign",
       "delivery.update",
+      "notification.manage", // sirf apni shop ka outbox (templates platform ke)
+      "review.reply", // apni shop ke reviews par jawab
+      "report.view", // sirf apni shop ki reports
+      "expense.manage",
+      "audit.view", // sirf apni shop ke logs
+      "offer.manage", // apni shop ke offers
+      "complaint.manage", // apni shop ki shikayatein
       "user.view",
       "user.manage", // sirf apni shop ke delivery partners
       "shop.view", // sirf apni shop
@@ -87,7 +104,7 @@ export const DEFAULT_ROLES = [
     key: ROLE_KEYS.CUSTOMER,
     name: "Customer",
     scope: "self",
-    permissions: ["cart.manage", "order.view", "order.create", "invoice.view", "payment.view", "khata.view"],
+    permissions: ["cart.manage", "order.view", "order.create", "invoice.view", "payment.view", "khata.view", "review.create", "complaint.create"],
   },
   {
     key: ROLE_KEYS.DELIVERY_PARTNER,

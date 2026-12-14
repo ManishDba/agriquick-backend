@@ -1,5 +1,5 @@
 import router from "./routes/delivery.routes.js";
-import { DeliveryPartner, OrderAssignment, DeliveryEvent, DeliveryLocation, DropLocation } from "./models/index.js";
+import { DeliveryPartner, OrderAssignment, DeliveryEvent, DeliveryLocation, DropLocation, DeliveryProof, DeliveryProofFile } from "./models/index.js";
 import { onOrderFinished, backfillAssignments } from "./services/assignment.service.js";
 import { onOrderStatusFromShop, purgeLocations, backfillDeliveryStatus } from "./services/tracking.service.js";
 import { onOrderStatusChange } from "../orders/index.js";
@@ -18,7 +18,7 @@ onOrderStatusChange(async ({ order, to, actor }, { transaction }) => {
   if (to === "DELIVERED" || to === "CANCELLED") await onOrderFinished(order, to, actor, transaction);
 });
 
-export { DeliveryPartner, OrderAssignment, DeliveryEvent, DeliveryLocation, DropLocation };
+export { DeliveryPartner, OrderAssignment, DeliveryEvent, DeliveryLocation, DropLocation, DeliveryProof, DeliveryProofFile };
 
 const HOUR = 3_600_000;
 const purge = () => purgeLocations().catch((err) => console.error("[delivery] location purge failed:", err.message));

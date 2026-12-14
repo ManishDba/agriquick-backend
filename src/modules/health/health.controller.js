@@ -1,14 +1,14 @@
-import { checkDatabase } from "./health.service.js";
+import { healthInfo } from "./health.service.js";
 
-// Controller = request lo, service ko bulao, response bhejo
+// GET /api/health        - poori jaankari (status, db, uptime, version); DB band -> 503
+// GET /api/health/live   - process zinda hai? (hamesha 200, DB nahi dekhta) - container liveness
 export const getHealth = async (req, res) => {
-  const result = await checkDatabase();
-  const ok = result.db === "connected";
+  const info = await healthInfo();
+  res.set("Cache-Control", "no-store");
+  res.status(info.status === "ok" ? 200 : 503).json({ success: info.status === "ok", shopId: req.shopId, ...info });
+};
 
-  res.status(ok ? 200 : 500).json({
-    success: ok,
-    status: ok ? "ok" : "error",
-    shopId: req.shopId,
-    ...result,
-  });
+export const getLive = (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ success: true, status: "alive", uptimeSec: Math.round(process.uptime()) });
 };

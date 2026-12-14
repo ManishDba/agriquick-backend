@@ -1,6 +1,7 @@
 import router from "./routes/collections.routes.js";
 import { ReminderSetting, Reminder } from "./models/index.js";
-import { runReminderSweep } from "./services/reminder.service.js";
+import { runReminderSweep, applyReminderStatus } from "./services/reminder.service.js";
+import { onProviderStatus } from "../notifications/index.js";
 import { sweepMinutes } from "./config/collections.options.js";
 
 // Payment history + due reminders: /api/collections
@@ -8,6 +9,9 @@ import { sweepMinutes } from "./config/collections.options.js";
 // Reminders: WhatsApp / SMS / Email (.env providers), apne aap scheduler (REMINDER_AUTO=off se band).
 // Band: FEATURE_COLLECTIONS=false
 export { ReminderSetting, Reminder, runReminderSweep };
+
+// Twilio ki delivery report (notifications ka webhook) -> reminder ki haalat bhi
+onProviderStatus(applyReminderStatus);
 
 let timer = null;
 

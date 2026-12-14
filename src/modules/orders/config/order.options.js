@@ -38,4 +38,4 @@ export const deliveryCharge = () => {
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0;
 };
 
-export const LIMITS = { note: 500, reason: 500 };
+export const LIMITS = { note: 500, reason: 500, addresses: 10 }; // addresses: ek customer ke saved pate

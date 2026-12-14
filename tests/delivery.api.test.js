@@ -40,7 +40,7 @@ const profile = async (id) => (await u.a.get(`/delivery/partners/${id}`)).data.p
 
 before(async () => {
   await cleanup();
-  srv = await startServer(5078, { STORAGE_DRIVER: "local" });
+  srv = await startServer(5078, { STORAGE_DRIVER: "local", DELIVERY_PROOF_REQUIRED: "false" }); // proof ka raasta: proof.api.test
   ({ api, login } = srv);
   shopA = await Shop.create({ name: "Test Shop Dlv A", slug: "test-shop-dlv-a", city: "Pune" });
   shopB = await Shop.create({ name: "Test Shop Dlv B", slug: "test-shop-dlv-b" });

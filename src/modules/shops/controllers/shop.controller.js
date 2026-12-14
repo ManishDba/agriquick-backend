@@ -17,7 +17,7 @@ export const update = async (req, res) => {
 };
 
 export const updateStatus = async (req, res) => {
-  res.json({ success: true, shop: await shops.setShopStatus(req.user, req.params.id, req.validated.status) });
+  res.json({ success: true, shop: await shops.setShopStatus(req.user, req.params.id, req.validated) });
 };
 
 export const uploadLogo = async (req, res) => {

@@ -13,6 +13,11 @@ router.use(authenticate);
 
 router.get("/", authorize("order.view"), validate(v.listOrdersQuery, "query"), orders.list);
 router.get("/checkout", authorize("order.create"), validate(shopQueryValidator, "query"), orders.checkoutInfo);
+// Customer ki address book (sirf apni)
+router.get("/addresses", authorize("order.create"), orders.addresses);
+router.post("/addresses", authorize("order.create"), validate(v.addressValidator), orders.addAddress);
+router.patch("/addresses/:addressId", authorize("order.create"), validateId("addressId"), validate(v.addressUpdateValidator), orders.updateAddress);
+router.delete("/addresses/:addressId", authorize("order.create"), validateId("addressId"), orders.deleteAddress);
 router.post("/", authorize("order.create"), validate(v.placeOrderValidator), orders.place);
 router.get("/:id", authorize("order.view"), validateId(), orders.get);
 router.post("/:id/status", authorize("order.manage"), validateId(), validate(v.statusValidator), orders.changeStatus);

@@ -133,7 +133,7 @@ test("user dekhna/badalna: galat id 400, anjaan 404, naam/mobile/role badle", as
   const u = await createUserWithRole(`edit${DOMAIN}`, "CUSTOMER", null, { name: "Purana Naam" });
   let res = await s.get(`/access/users/${u.id}`);
   assert.equal(res.status, 200);
-  assert.deepEqual(res.data.user.permissions, ["cart.manage", "invoice.view", "khata.view", "order.create", "order.view", "payment.view"]);
+  assert.deepEqual(res.data.user.permissions, ["cart.manage", "complaint.create", "invoice.view", "khata.view", "order.create", "order.view", "payment.view", "review.create"]);
 
   res = await s.patch(`/access/users/${u.id}`, {});
   assert.equal(res.data.code, "UPDATE_EMPTY");

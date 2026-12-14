@@ -22,6 +22,9 @@ import { Payment } from "../src/modules/payments/models/index.js";
 import { KhataAccount, KhataEntry } from "../src/modules/khata/models/index.js";
 import { Reminder } from "../src/modules/collections/models/index.js";
 import { DeliveryPartner } from "../src/modules/delivery/models/index.js";
+import { removeProofFiles } from "../src/modules/delivery/services/proof.service.js";
+import { NotificationDelivery } from "../src/modules/notifications/models/index.js";
+import { removeReviewFiles } from "../src/modules/reviews/services/review.service.js";
 import { PurchaseOrder, PurchaseOrderItem, PurchaseReceipt, PurchaseReceiptItem, PurchasePayment } from "../src/modules/purchases/models/index.js";
 
 export const DOMAIN = "@agriquick.test";
@@ -30,9 +33,21 @@ export { sequelize, User, Role, Permission, OtpCode, Shop, Category, Brand, Supp
 export const cleanup = async () => {
   const testUsersSql = sequelize.literal(`(SELECT id FROM users WHERE email LIKE '%${DOMAIN}')`);
   const testShopsSql = sequelize.literal("(SELECT id FROM shops WHERE slug LIKE 'test-shop-%')");
+  // Test ke audit logs (append-only table: sirf yahi raasta - SET LOCAL purge, DB trigger isi ko maanta hai)
+  await sequelize.transaction(async (t) => {
+    await sequelize.query("SET LOCAL agriquick.audit_purge = 'on'", { transaction: t });
+    await sequelize.query(
+      `DELETE FROM audit_logs WHERE shop_id IN (SELECT id FROM shops WHERE slug LIKE 'test-shop-%') OR user_id IN (SELECT id FROM users WHERE email LIKE '%${DOMAIN}') OR summary LIKE '%${DOMAIN}%'`,
+      { transaction: t }
+    );
+  });
   // Test khata (test shops / test customers ke): entries -> accounts; payments/orders/users/shops se PEHLE (RESTRICT)
   const testAccounts = { [Op.or]: [{ shopId: { [Op.in]: testShopsSql } }, { customerId: { [Op.in]: testUsersSql } }] };
   const accountIds = (await KhataAccount.findAll({ where: testAccounts, attributes: ["id"] })).map((a) => a.id);
+  // Test shops ki delivery proof files (private storage; DB rows order ke saath cascade -> orders se PEHLE)
+  await removeProofFiles({ shopId: { [Op.in]: testShopsSql } });
+  // Test reviews ki tasveer files (rows order / product / user ke saath cascade)
+  await removeReviewFiles({ [Op.or]: [{ shopId: { [Op.in]: testShopsSql } }, { customerId: { [Op.in]: testUsersSql } }] });
   await Reminder.destroy({ where: { [Op.or]: [{ shopId: { [Op.in]: testShopsSql } }, { accountId: accountIds }] } }); // khate se PEHLE
   await KhataEntry.update({ reversalOfId: null }, { where: { accountId: accountIds } });
   await KhataEntry.destroy({ where: { accountId: accountIds } });
@@ -56,6 +71,8 @@ export const cleanup = async () => {
   // Test delivery partners ki photo files (profile user ke saath cascade se hatti hai, file nahi)
   for (const p of await DeliveryPartner.findAll({ where: { userId: { [Op.in]: testUsersSql }, photoKey: { [Op.ne]: null } } })) await removeFile(p.photoKey);
   await OtpCode.destroy({ where: { identifier: { [Op.like]: `%${DOMAIN}` } } });
+  // Outbox: test shops ki + test emails ke OTP (naye signup: user row nahi, isliye cascade nahi)
+  await NotificationDelivery.destroy({ where: { [Op.or]: [{ shopId: { [Op.in]: testShopsSql } }, { recipient: { [Op.like]: `%${DOMAIN}` } }] } });
   await User.destroy({ where: { email: { [Op.like]: `%${DOMAIN}` } } });
   const testShops = await Shop.findAll({ where: { slug: { [Op.like]: "test-shop-%" } } });
   // Test purchases (test shops ki): stock/suppliers/products se PEHLE (RESTRICT)

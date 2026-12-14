@@ -3,7 +3,7 @@
 import { str, pageParams } from "../../../core/validation.js";
 import { CONTACT_RULES, withRequired, readFields } from "../../../core/fields.js";
 
-export const SHOP_STATUSES = ["active", "inactive"];
+export const SHOP_STATUSES = ["active", "inactive", "suspended"];
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 // required = banate waqt zaroori (update mein khaali nahi kar sakte)
@@ -23,10 +23,14 @@ export const createShopValidator = (data) => {
 /** Jo field bheji wahi badlegi. Zaroori fields (aur slug) khaali nahi ki ja sakti; baaki "" se hat jaati hain. */
 export const updateShopValidator = (data) => readFields(data, RULES, { partial: true, alwaysRequired: ["slug"] });
 
+/** { status, reason } - suspend par wajah zaroori (shop ko dikhti hai) */
 export const shopStatusValidator = (data) => {
   const errors = {};
   if (!SHOP_STATUSES.includes(data.status)) errors.status = "STATUS_INVALID";
-  return { value: { status: data.status }, errors };
+  const reason = str(data.reason) || null;
+  if (data.status === "suspended" && !reason) errors.reason = "STATUS_REASON_REQUIRED";
+  else if (reason && reason.length > 300) errors.reason = "STATUS_REASON_TOO_LONG";
+  return { value: { status: data.status, reason }, errors };
 };
 
 export const listShopsQueryValidator = (query) => {

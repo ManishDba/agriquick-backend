@@ -1,43 +1,16 @@
 import { DeliveryEvent } from "../models/index.js";
-import { User } from "../../authentication/index.js";
 import { notify } from "../../notifications/index.js";
-import { getChannelProvider } from "../../collections/services/channels/index.js";
-import { TRACKING_EXTERNAL_STATUSES, trackingNotifyChannels } from "../config/delivery.options.js";
+import { deliveryProofRequired } from "../config/delivery.options.js";
+import { issueOtp } from "./deliveryOtp.js";
 
 // Delivery ki haalat badalne ka ek hi rasta (assign, accept, partner ke kadam, shop ka seedha badlaav):
 // assignment.deliveryStatus + itihaas (delivery_events) + customer ko suchna. Hamesha bulane wale ki transaction mein.
 
 const STAMP = { PICKED_UP: "pickedUpAt", FAILED: "failedAt" };
 
-// Customer ko kis kadam par suchna (ASSIGNED par nahi: partner ne abhi maana nahi)
+// Customer ko kis kadam par suchna (ASSIGNED par nahi: partner ne abhi maana nahi).
+// App / SMS / WhatsApp / email: notifications ke templates (delivery.status.<KADAM>) + customer ki pasand.
 const CUSTOMER_NOTIFY = ["ACCEPTED", "PICKED_UP", "IN_TRANSIT", "ARRIVING", "DELIVERED", "FAILED"];
-
-const EXTERNAL_TEXT = {
-  PICKED_UP: (o) => `AgriQuick: Your order ${o.orderNumber} is on the way.`,
-  ARRIVING: (o) => `AgriQuick: Your order ${o.orderNumber} is arriving soon. Please keep your phone handy.`,
-  DELIVERED: (o) => `AgriQuick: Your order ${o.orderNumber} has been delivered. Thank you!`,
-  FAILED: (o) => `AgriQuick: We could not deliver your order ${o.orderNumber} today. The shop will contact you.`,
-};
-
-/** SMS / WhatsApp / email: transaction pakki hone ke BAAD (rollback par kuch nahi jaata), fail ho to sirf log */
-const sendExternalAfterCommit = (order, status, transaction) => {
-  const channels = trackingNotifyChannels();
-  if (!channels.length || !TRACKING_EXTERNAL_STATUSES.includes(status)) return;
-  transaction.afterCommit(async () => {
-    try {
-      const customer = await User.findByPk(order.customerId, { attributes: ["email"] });
-      const message = EXTERNAL_TEXT[status](order);
-      for (const channel of channels) {
-        const provider = getChannelProvider(channel);
-        const to = channel === "email" ? customer?.email : order.contactPhone;
-        if (!provider || !to) continue;
-        await provider.send({ channel, to, message, subject: `Order ${order.orderNumber}` }).catch((err) => console.error(`[tracking] ${channel} notify failed:`, err.message));
-      }
-    } catch (err) {
-      console.error("[tracking] notify failed:", err.message);
-    }
-  });
-};
 
 const notifyCustomer = async (order, assignment, status, reason, transaction) => {
   if (!CUSTOMER_NOTIFY.includes(status) || !order.customerId) return;
@@ -48,11 +21,12 @@ const notifyCustomer = async (order, assignment, status, reason, transaction) =>
       title: `Order ${order.orderNumber}: ${status.replace(/_/g, " ").toLowerCase()}`,
       link: `/dashboard/orders/track?id=${order.id}`,
       data: { orderId: order.id, orderNumber: order.orderNumber, status, reason: reason || null },
+      shopId: order.shopId,
+      to: { phone: order.contactPhone }, // order par diya mobile (SMS / WhatsApp)
       dedupeKey: `delivery:${assignment.id}:${status}`,
     },
     { transaction }
   );
-  sendExternalAfterCommit(order, status, transaction);
 };
 
 /**
@@ -64,7 +38,10 @@ export const setDeliveryStatus = async ({ order, assignment, status, actor, note
   const changes = { deliveryStatus: status, deliveryStatusAt: now };
   if (STAMP[status]) changes[STAMP[status]] = now;
   if (status === "FAILED") Object.assign(changes, { failureReason: reason, failureNote: note });
+  if (status === "DELIVERED" || status === "FAILED") changes.otpCipher = null; // kaam khatam: OTP mita do
   await assignment.update(changes, { transaction });
+  // Maal nikla: customer ke liye delivery OTP (app mein dikhta hai; partner ko milne par batata hai)
+  if (status === "PICKED_UP" && deliveryProofRequired()) await issueOtp(assignment, transaction);
   await DeliveryEvent.create(
     { assignmentId: assignment.id, orderId: order.id, status, note, reason, actorId: actor?.id || null, lat: point?.lat ?? null, lng: point?.lng ?? null },
     { transaction }

@@ -7,13 +7,15 @@ import { Shop, resolveActorShop } from "../../shops/index.js";
 import { User, isPlatform } from "../../authentication/index.js";
 import { todayInIndia } from "../../invoices/services/invoiceMath.js";
 import { addDays } from "../../khata/services/khataMath.js";
-import { getChannelProvider, channelAvailability } from "./channels/index.js";
-import { verifyTwilioSignature, twilioCallbackUrl } from "./channels/twilio.channel.js";
+import { getChannelProvider, channelAvailability, renderTemplate, sendNotification, userChannels, isAllowed, handleTwilioCallback as notifyTwilioCallback } from "../../notifications/index.js";
+import { twilioCallbackUrl } from "../../notifications/providers/twilio.provider.js";
 import { CHANNELS, DEFAULT_SETTINGS, AUTO_HOURS } from "../config/collections.options.js";
 
 // Due reminders (WhatsApp / SMS / Email). Paisa / ledger nahi chhuta: sirf sandesh + itihaas.
 // Dohraav nahi: har reminder ki unique dedupeKey; bhejne se PEHLE row (QUEUED) -> ek saath do baar bhi ek hi.
 // Network (provider) call row banne ke BAAD, transaction ke bahar; nateeja row par (SENT / FAILED / QUEUED).
+// Sandesh notifications ke templates se (khata.reminder.*, admin badal sakta hai); providers bhi wahi (poore app ke).
+// Customer ki pasand: khata shreni mein jo raasta band kiya, us par reminder nahi. App ke andar bhi suchna (bell).
 
 const money = (v) => Math.round(Number(v || 0) * 100) / 100;
 const fieldError = (status, code, path, params) => {
@@ -46,36 +48,45 @@ export const updateSettings = async (actor, { shopId, ...changes }) => {
   return getSettings(actor, { shopId: id });
 };
 
-// ---------- sandesh ----------
-const rupees = (v, lang) => new Intl.NumberFormat(lang === "hi" ? "hi-IN" : "en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(v);
-const dateText = (iso, lang) => new Intl.DateTimeFormat(lang === "hi" ? "hi-IN" : "en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
+// ---------- sandesh (notifications ke templates) ----------
+const variantOf = (balance) => (balance.overdue > 0 ? "overdue" : balance.nextDueDate ? "due" : "outstanding");
+const templateVars = ({ name, shop, balance, note }) => ({
+  name,
+  shopName: shop,
+  amount: balance.outstanding,
+  overdueAmount: balance.overdue,
+  overdueSince: balance.overdueSince,
+  dueDate: balance.nextDueDate,
+  note: note || "",
+});
 
-/** Reminder ka sandesh (customer ki bhasha, warna shop ki) */
-export const buildMessage = ({ lang, name, shop, balance, note }) => {
-  const amount = rupees(balance.outstanding, lang);
-  const overdue = balance.overdue > 0;
-  const lines =
-    lang === "hi"
-      ? [
-          `नमस्ते ${name},`,
-          overdue
-            ? `${shop} में आपके खाते में ${amount} बाकी है, जिसमें ${rupees(balance.overdue, lang)} ${dateText(balance.overdueSince, lang)} से बाकी है।`
-            : `${shop} में आपके खाते में ${amount} बाकी है${balance.nextDueDate ? `, चुकाने की तारीख ${dateText(balance.nextDueDate, lang)}` : ""}।`,
-          "कृपया दुकान पर या UPI से चुकाएँ। धन्यवाद।",
-        ]
-      : [
-          `Namaste ${name},`,
-          overdue
-            ? `Your khata at ${shop} has ${amount} due, of which ${rupees(balance.overdue, lang)} is overdue since ${dateText(balance.overdueSince, lang)}.`
-            : `Your khata at ${shop} has ${amount} due${balance.nextDueDate ? ` by ${dateText(balance.nextDueDate, lang)}` : ""}.`,
-          "Please pay at the shop or by UPI. Thank you.",
-        ];
-  if (note) lines.push(note);
-  lines.push(`- ${shop}`);
-  return lines.join("\n");
+/** Reminder ka sandesh { subject, message, active } (customer ki bhasha, warna shop ki). channel: whatsapp | sms | email */
+export const buildReminder = async ({ lang, name, shop, balance, note, channel = "whatsapp" }) => {
+  const r = await renderTemplate(`khata.reminder.${variantOf(balance)}`, channel.toUpperCase(), lang, templateVars({ name, shop, balance, note }));
+  return { subject: r.title, message: r.body, active: r.active };
 };
 
-const subjectFor = (lang, shop) => (lang === "hi" ? `${shop}: खाते का बाकी` : `${shop}: payment reminder`);
+/** Customer (app user) ki pasand: khata ke kaunse raaste band */
+const optedOutChannels = async (customerId) => {
+  if (!customerId) return new Set();
+  const prefs = await userChannels(customerId);
+  return new Set(CHANNELS.filter((c) => !isAllowed(prefs, "khata", c.toUpperCase())));
+};
+
+/** App ke andar suchna (customer app user ho to). Ek reminder (sab raaste) = ek suchna */
+const notifyInApp = async ({ view, customerId, shopId, shop, lang, dedupeKey }) => {
+  if (!customerId) return;
+  await sendNotification({
+    event: "khata.reminder",
+    variant: variantOf(view.balance),
+    userId: customerId,
+    shopId,
+    data: { accountId: view.id, ...templateVars({ name: view.name, shop, balance: view.balance }), lang },
+    link: "/dashboard/khata",
+    channels: ["IN_APP"],
+    dedupeKey: `khata:${dedupeKey}`,
+  }).catch((err) => console.error("[reminders] in-app notify failed:", err.message));
+};
 
 /** Khate ke saath bhejne ki jaankari: mobile (khata / customer), email (customer), bhasha */
 const recipientsFor = async (view) => {
@@ -166,17 +177,24 @@ export const previewReminder = async (actor, { accountId }) => {
   const availability = channelAvailability();
   const today = todayInIndia();
   const sent = new Set((await Reminder.findAll({ where: { dedupeKey: CHANNELS.map((c) => `manual:${view.id}:${c}:${today}`) }, attributes: ["channel"] })).map((r) => r.channel));
+  const optedOut = await optedOutChannels(to.customerId);
+  const channels = [];
+  for (const c of CHANNELS) {
+    const msg = await buildReminder({ lang, name: view.name, shop: shop.name, balance: view.balance, channel: c });
+    channels.push({
+      channel: c,
+      enabled: settings.channels.includes(c), // shop ne chalu kiya
+      available: Boolean(availability[c]) && msg.active, // server par provider + template chalu
+      recipient: to[c] || null,
+      sentToday: sent.has(c), // aaj haath se bheja ja chuka
+      optedOut: optedOut.has(c), // customer ne ye raasta band kiya
+    });
+  }
   return {
     accountId: view.id,
     balance: view.balance,
-    message: buildMessage({ lang, name: view.name, shop: shop.name, balance: view.balance }),
-    channels: CHANNELS.map((c) => ({
-      channel: c,
-      enabled: settings.channels.includes(c), // shop ne chalu kiya
-      available: Boolean(availability[c]), // server par provider
-      recipient: to[c] || null,
-      sentToday: sent.has(c), // aaj haath se bheja ja chuka
-    })),
+    message: (await buildReminder({ lang, name: view.name, shop: shop.name, balance: view.balance })).message,
+    channels,
   };
 };
 
@@ -187,13 +205,16 @@ export const sendManual = async (actor, { accountId, channels, note }) => {
   const settings = await settingsFor(view.shop.id);
   const availability = channelAvailability();
   const to = await recipientsFor(view);
-  for (const c of channels) {
-    if (!settings.channels.includes(c) || !availability[c]) throw fieldError(400, "CHANNEL_UNAVAILABLE", "channels", { channel: c });
-    if (!to[c]) throw fieldError(400, c === "email" ? "REMINDER_NO_EMAIL" : "REMINDER_NO_PHONE", "channels", { channel: c });
-  }
   const shop = await Shop.findByPk(view.shop.id, { attributes: ["name"] });
   const lang = to.language || settings.language;
-  const message = buildMessage({ lang, name: view.name, shop: shop.name, balance: view.balance, note });
+  const optedOut = await optedOutChannels(to.customerId);
+  const messages = {};
+  for (const c of channels) {
+    messages[c] = await buildReminder({ lang, name: view.name, shop: shop.name, balance: view.balance, note, channel: c });
+    if (!settings.channels.includes(c) || !availability[c] || !messages[c].active) throw fieldError(400, "CHANNEL_UNAVAILABLE", "channels", { channel: c });
+    if (!to[c]) throw fieldError(400, c === "email" ? "REMINDER_NO_EMAIL" : "REMINDER_NO_PHONE", "channels", { channel: c });
+    if (optedOut.has(c)) throw fieldError(400, "REMINDER_OPTED_OUT", "channels", { channel: c });
+  }
   const today = todayInIndia();
 
   const results = [];
@@ -205,8 +226,8 @@ export const sendManual = async (actor, { accountId, channels, note }) => {
         channel,
         reason: "manual",
         dedupeKey: `manual:${view.id}:${channel}:${today}`,
-        message,
-        subject: subjectFor(lang, shop.name),
+        message: messages[channel].message,
+        subject: messages[channel].subject,
         to: to[channel],
         customerId: to.customerId,
         sentBy: actor.id,
@@ -214,6 +235,7 @@ export const sendManual = async (actor, { accountId, channels, note }) => {
     );
   }
   if (results.every((r) => r.duplicate)) throw new AppError("A reminder was already sent today", 409, { code: "REMINDER_ALREADY_SENT" });
+  await notifyInApp({ view, customerId: to.customerId, shopId: view.shop.id, shop: shop.name, lang, dedupeKey: `manual:${view.id}:${today}` });
   const ids = results.map((r) => r.reminder.id);
   const rows = await Reminder.findAll({ where: { id: ids }, include });
   const byId = new Map(rows.map((r) => [r.id, serialize(r)]));
@@ -258,13 +280,15 @@ export const runReminderSweep = async ({ now = new Date(), shopIds } = {}) => {
       stats.accounts += 1;
       const to = await recipientsFor(view);
       const lang = to.language || s.language;
-      const message = buildMessage({ lang, name: view.name, shop: shop.name, balance: b });
+      const optedOut = await optedOutChannels(to.customerId);
+      await notifyInApp({ view, customerId: to.customerId, shopId: s.shopId, shop: shop.name, lang, dedupeKey: key });
       for (const channel of channels) {
-        if (!to[channel]) {
+        const msg = await buildReminder({ lang, name: view.name, shop: shop.name, balance: b, channel });
+        if (!to[channel] || optedOut.has(channel) || !msg.active) {
           stats.skipped += 1;
           continue;
         }
-        const res = await deliver({ shopId: s.shopId, view, channel, reason, dedupeKey: `${key}:${channel}`, message, subject: subjectFor(lang, shop.name), to: to[channel], customerId: to.customerId, sentBy: null });
+        const res = await deliver({ shopId: s.shopId, view, channel, reason, dedupeKey: `${key}:${channel}`, message: msg.message, subject: msg.subject, to: to[channel], customerId: to.customerId, sentBy: null });
         if (res.duplicate) stats.duplicates += 1;
         else if (res.reminder.status === "FAILED") stats.failed += 1;
         else stats.sent += 1;
@@ -293,21 +317,21 @@ export const listReminders = async (actor, { accountId, status, channel, reason,
 
 // ---------- Twilio delivery callback ----------
 const RANK = { QUEUED: 0, SENT: 1, DELIVERED: 2, FAILED: 2 };
-const TWILIO_STATUS = { queued: "QUEUED", accepted: "QUEUED", sending: "QUEUED", sent: "SENT", delivered: "DELIVERED", read: "DELIVERED", failed: "FAILED", undelivered: "FAILED" };
 
-/** Signature (Twilio auth token se) ke bina kuch nahi badalta; haalat sirf aage badhti hai (DELIVERED -> SENT nahi) */
-export const handleTwilioCallback = async (params, signature) => {
-  const url = twilioCallbackUrl();
-  if (!url || !verifyTwilioSignature(url, params, signature)) throw new AppError("Invalid signature", 400, { code: "WEBHOOK_SIGNATURE_INVALID" });
-  const reminder = await Reminder.findOne({ where: { provider: "twilio", providerMessageId: params.MessageSid } });
-  const next = TWILIO_STATUS[params.MessageStatus];
-  if (!reminder || !next) return { received: true, updated: false };
-  if (RANK[next] < RANK[reminder.status] || reminder.status === next) return { received: true, updated: false };
+/** Provider ki report -> reminder row (notifications ke webhook se bhi: listener). Haalat sirf aage badhti hai. */
+export const applyReminderStatus = async ({ provider, messageId, status: next, errorCode }) => {
+  const reminder = await Reminder.findOne({ where: { provider, providerMessageId: messageId } });
+  if (!reminder || !next || RANK[next] === undefined) return false;
+  if (RANK[next] < RANK[reminder.status] || reminder.status === next) return false;
   await reminder.update({
     status: next,
     ...(next === "DELIVERED" ? { deliveredAt: new Date() } : {}),
     ...(next === "SENT" && !reminder.sentAt ? { sentAt: new Date() } : {}),
-    ...(next === "FAILED" ? { error: `Twilio ${params.ErrorCode || params.MessageStatus}` } : {}),
+    ...(next === "FAILED" ? { error: `Twilio ${errorCode || "failed"}` } : {}),
   });
-  return { received: true, updated: true };
+  return true;
 };
+
+/** Purana callback raasta (pehle bheje sandesh): signature isi URL par; kaam notifications ka webhook karta hai */
+export const COLLECTIONS_TWILIO_PATH = "/api/collections/reminders/webhook/twilio";
+export const handleTwilioCallback = (params, signature) => notifyTwilioCallback(params, signature, COLLECTIONS_TWILIO_PATH);

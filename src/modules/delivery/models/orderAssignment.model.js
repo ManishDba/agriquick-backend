@@ -32,6 +32,10 @@ const OrderAssignment = sequelize.define(
     failedAt: { type: DataTypes.DATE },
     failureReason: { type: DataTypes.ENUM(...FAILURE_REASONS) },
     failureNote: { type: DataTypes.STRING(500) },
+    // Delivery OTP (customer partner ko batata hai): sirf encrypted (AES-GCM, OTP_SECRET se); pahunchne par mita diya
+    otpCipher: { type: DataTypes.STRING(200) },
+    otpAttempts: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    otpGeneratedAt: { type: DataTypes.DATE },
   },
   {
     tableName: "order_assignments",

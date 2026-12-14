@@ -7,7 +7,7 @@ import { Shop } from "../../shops/index.js";
 import { User, isPlatform } from "../../authentication/index.js";
 import { todayInIndia } from "../../invoices/services/invoiceMath.js";
 import { getGateway } from "./gateways/index.js";
-import { emitPaymentSuccess } from "./paymentEvents.js";
+import { emitPaymentSuccess, emitPaymentCompleted } from "./paymentEvents.js";
 
 // Kaun kya:
 //   platform              -> sab
@@ -166,6 +166,7 @@ export const recordPayment = async (actor, data) => {
     );
     await refreshOrderPayment(order.id, transaction);
     await emitPaymentSuccess({ payment, order, actor }, { transaction }); // jaise khata (UDHAAR)
+    await emitPaymentCompleted({ payment, order }, { transaction }); // jaise notifications
     return { id, duplicate: false };
   });
   return { payment: serialize(await loadPayment(result.id)), duplicate: result.duplicate };
@@ -241,7 +242,7 @@ const completeGatewayPayment = async ({ gatewayOrderId, gatewayPaymentId, amount
   sequelize.transaction(async (transaction) => {
     const found = await Payment.findOne({ where: { gatewayOrderId }, attributes: ["id", "orderId"], transaction });
     if (!found) return null;
-    await Order.findByPk(found.orderId, { lock: transaction.LOCK.UPDATE, transaction });
+    const order = await Order.findByPk(found.orderId, { lock: transaction.LOCK.UPDATE, transaction });
     const payment = await Payment.findByPk(found.id, { lock: transaction.LOCK.UPDATE, transaction });
     if (payment.status === "SUCCESS") return payment.id; // duplicate callback
     if (amount !== undefined && Math.abs(money(amount) - money(payment.amount)) > 0.001) {
@@ -250,6 +251,7 @@ const completeGatewayPayment = async ({ gatewayOrderId, gatewayPaymentId, amount
       await payment.update({ status: "SUCCESS", transactionId: gatewayPaymentId, failureReason: null, completedAt: new Date() }, { transaction });
     }
     await refreshOrderPayment(payment.orderId, transaction);
+    if (payment.status === "SUCCESS") await emitPaymentCompleted({ payment, order }, { transaction }); // jaise notifications
     return payment.id;
   });
 
@@ -317,11 +319,12 @@ export const handleWebhook = async (gatewayName, rawBody, headers, body) => {
     await sequelize.transaction(async (transaction) => {
       const found = await Payment.findOne({ where: { type: "refund", transactionId: event.gatewayRefundId }, attributes: ["id", "orderId"], transaction });
       if (!found) return;
-      await Order.findByPk(found.orderId, { lock: transaction.LOCK.UPDATE, transaction });
+      const order = await Order.findByPk(found.orderId, { lock: transaction.LOCK.UPDATE, transaction });
       const refund = await Payment.findByPk(found.id, { lock: transaction.LOCK.UPDATE, transaction });
       if (refund.status !== "PENDING") return;
       await refund.update(event.type === "refund.success" ? { status: "SUCCESS", completedAt: new Date() } : { status: "FAILED", failureReason: "Refund failed at gateway" }, { transaction });
       await refreshOrderPayment(refund.orderId, transaction);
+      if (refund.status === "SUCCESS") await emitPaymentCompleted({ payment: refund, order }, { transaction });
     });
   }
   return { received: true, event: event.type };
@@ -379,6 +382,7 @@ export const refundPayment = async (actor, paymentId, { amount, reason, requestI
     if (!online) {
       const order = await Order.findByPk(payment.orderId, { transaction });
       await emitPaymentSuccess({ payment: refundRow, order, actor }, { transaction }); // jaise khata: udhar wapas
+      await emitPaymentCompleted({ payment: refundRow, order }, { transaction });
     }
     return { id, duplicate: false, online, gatewayPaymentId: payment.transactionId };
   });
@@ -393,10 +397,11 @@ export const refundPayment = async (actor, paymentId, { amount, reason, requestI
       outcome = { status: "FAILED", failureReason: "Gateway refund failed", error: err };
     }
     await sequelize.transaction(async (transaction) => {
-      await Order.findByPk(refund.orderId, { lock: transaction.LOCK.UPDATE, transaction });
+      const order = await Order.findByPk(refund.orderId, { lock: transaction.LOCK.UPDATE, transaction });
       const { error, ...changes } = outcome; // eslint-disable-line no-unused-vars
       await refund.update(changes, { transaction });
       await refreshOrderPayment(refund.orderId, transaction);
+      if (refund.status === "SUCCESS") await emitPaymentCompleted({ payment: refund, order }, { transaction });
     });
     if (outcome.error) throw outcome.error;
   }

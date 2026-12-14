@@ -12,6 +12,7 @@ router.use(authenticate, authorize("cart.manage"));
 // Khareedne ke liye shops + shop ka maal (daam, stock, cart/wishlist nishaan)
 router.get("/shops", cart.shops);
 router.get("/catalog", validate(v.catalogQueryValidator, "query"), cart.catalogList);
+router.get("/catalog/:productId", validateId("productId"), validate(v.shopQueryValidator, "query"), cart.catalogProduct); // product page
 
 // Wishlist (product)
 router.get("/wishlist", validate(v.shopQueryValidator, "query"), cart.wishlistGet);

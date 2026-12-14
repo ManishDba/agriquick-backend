@@ -7,6 +7,7 @@ const sendCart = (res, data, status = 200) => res.status(status).json({ success:
 // Shops + catalog
 export const shops = async (req, res) => res.json({ success: true, shops: await catalog.listShoppingShops() });
 export const catalogList = async (req, res) => res.json({ success: true, ...(await catalog.listCatalog(req.user, req.validated)) });
+export const catalogProduct = async (req, res) => res.json({ success: true, ...(await catalog.getCatalogProduct(req.user, req.params.productId, req.validated)) });
 
 // Cart
 export const get = async (req, res) => sendCart(res, await cart.getCart(req.user, req.validated));

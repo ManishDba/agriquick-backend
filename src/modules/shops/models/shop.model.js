@@ -10,12 +10,20 @@ const Shop = sequelize.define(
     name: { type: DataTypes.STRING(150), allowNull: false },
     // URL/pehchaan ke liye (jaise kisan-kendra-pune). Sirf platform admin badal sakta hai.
     slug: { type: DataTypes.STRING(150), allowNull: false, unique: true },
-    // inactive -> shop ke staff (shop scope) login/API nahi chala sakte
+    // inactive (band) / suspended (platform ne roka, wajah ke saath) -> shop ke staff login/API nahi chala sakte,
+    // customers us shop se khareed nahi sakte
     status: {
-      type: DataTypes.ENUM("active", "inactive"),
+      type: DataTypes.ENUM("active", "inactive", "suspended"),
       allowNull: false,
       defaultValue: "active",
     },
+    statusReason: { type: DataTypes.STRING(300) },
+    statusChangedAt: { type: DataTypes.DATE },
+    statusChangedBy: { type: DataTypes.INTEGER },
+    // Subscription (future-ready): plan + haalat + kab tak. Abhi billing nahi, sirf super admin set karta hai.
+    plan: { type: DataTypes.STRING(30), allowNull: false, defaultValue: "free" },
+    planStatus: { type: DataTypes.STRING(20), allowNull: false, defaultValue: "active" },
+    planExpiresAt: { type: DataTypes.DATE },
     ownerName: { type: DataTypes.STRING(150) }, // dukaan ka malik (proprietor)
     email: { type: DataTypes.STRING(255) },
     phone: { type: DataTypes.STRING(20) }, // +91XXXXXXXXXX

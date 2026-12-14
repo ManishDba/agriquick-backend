@@ -42,7 +42,7 @@ const notes = (userId, type) => Notification.findAll({ where: { userId, ...(type
 
 before(async () => {
   await cleanup();
-  srv = await startServer(5077, { DELIVERY_MAX_ACTIVE: "2" });
+  srv = await startServer(5077, { DELIVERY_MAX_ACTIVE: "2", DELIVERY_PROOF_REQUIRED: "false" }); // proof: proof.api.test
   ({ api, login } = srv);
   shopA = await Shop.create({ name: "Test Shop Asg A", slug: "test-shop-asg-a" });
   shopB = await Shop.create({ name: "Test Shop Asg B", slug: "test-shop-asg-b" });

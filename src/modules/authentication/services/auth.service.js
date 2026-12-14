@@ -53,6 +53,7 @@ export const requestLoginOtp = async ({ channel: channelName = "email", identifi
       code: otp.code,
       expiresInSeconds: otp.expiresInSeconds,
       language: user?.language || language,
+      userId: user?.id || null,
     });
   } catch (error) {
     console.error(`[auth] OTP send failed (${channel.name}):`, error.message.split("\n")[0]);
@@ -162,7 +163,17 @@ export const updatePreferences = async (userId, preferences) => {
 };
 
 /** User apna naam badle */
-export const updateProfile = async (userId, { name }) => {
-  await User.update({ name }, { where: { id: userId } });
+/** Naam / mobile (mobile kisi aur ka ho to 409) */
+export const updateProfile = async (userId, changes) => {
+  if (changes.phone) {
+    const taken = await User.findOne({ where: { phone: changes.phone, id: { [Op.ne]: userId } }, attributes: ["id"] });
+    if (taken) {
+      const err = new AppError("This mobile number is used by another account", 409, { code: "PHONE_TAKEN" });
+      err.details = { phone: "PHONE_TAKEN" };
+      throw err;
+    }
+  }
+  const user = await User.findByPk(userId);
+  await user.update(changes); // instance update: audit log mein purana / naya
   return toPublicUser(await loadUserContext(userId));
 };

@@ -1,12 +1,12 @@
 import { Op, QueryTypes } from "sequelize";
 import sequelize from "../../../config/db.js";
 import AppError from "../../../core/AppError.js";
-import { Order, OrderItem, OrderStatusHistory } from "../models/index.js";
+import { Order, OrderItem, OrderStatusHistory, CustomerAddress } from "../models/index.js";
 import { Shop } from "../../shops/index.js";
 import { User, isPlatform } from "../../authentication/index.js";
 import { CartItem, assertCartReady, resolveShoppingShop, saleLine } from "../../cart/index.js";
 import { reserveStock, releaseStock, applyStockMovement } from "../../inventory/index.js";
-import { emitOrderStatusChange } from "./orderEvents.js";
+import { emitOrderStatusChange, emitOrderPlaced } from "./orderEvents.js";
 import { NEXT_STATUS, CUSTOMER_CANCEL, DISCOUNT_STATUSES, STOCK_OUT_STATUSES, ORDER_STATUSES, deliveryCharge } from "../config/order.options.js";
 
 // Kaun kya:
@@ -180,12 +180,17 @@ export const getCheckoutInfo = async (actor, { shopId: rawShopId }) => {
     Order.findOne({ where: { customerId: actor.id }, order: [["createdAt", "DESC"]], attributes: ["billingAddress", "deliveryAddress"] }),
   ]);
   const contact = { name: actor.name || "", phone: actor.phone || "" };
+  const saved = await CustomerAddress.findAll({ where: { userId: actor.id }, order: [["isDefault", "DESC"], ["updatedAt", "DESC"]], limit: 10 });
+  const addresses = saved.map((x) => ({ id: x.id, label: x.label, name: x.name, phone: x.phone, address: x.address, landmark: x.landmark, city: x.city, state: x.state, pincode: x.pincode, isDefault: x.isDefault }));
+  const fromBook = addresses[0] ? (({ id, label, isDefault, ...rest }) => rest)(addresses[0]) : null; // eslint-disable-line no-unused-vars
   return {
     shopId,
+    addresses, // address book (checkout par chunne ke liye)
     pickupAddress: shopAddress(shop),
     deliveryCharge: deliveryCharge(),
-    billingAddress: last?.billingAddress || contact,
-    deliveryAddress: last?.deliveryAddress || last?.billingAddress || contact,
+    // Pehle default saved pata, warna pichhle order ka, warna naam / mobile
+    billingAddress: fromBook || last?.billingAddress || contact,
+    deliveryAddress: fromBook || last?.deliveryAddress || last?.billingAddress || contact,
   };
 };
 
@@ -268,6 +273,7 @@ export const placeOrder = async (actor, data) => {
 
     await OrderStatusHistory.create({ orderId: order.id, fromStatus: null, toStatus: "PENDING", changedBy: actor.id }, { transaction });
     await CartItem.destroy({ where: { userId: actor.id, shopId }, transaction });
+    await emitOrderPlaced({ order, actor }, { transaction }); // jaise notifications (shop ko naya order)
     return { id: order.id, duplicate: false };
   });
   return { order: await getOrder(actor, result.id), duplicate: result.duplicate };

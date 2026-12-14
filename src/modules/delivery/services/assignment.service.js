@@ -2,12 +2,11 @@ import { Op } from "sequelize";
 import sequelize from "../../../config/db.js";
 import AppError from "../../../core/AppError.js";
 import { DeliveryPartner, OrderAssignment } from "../models/index.js";
-import { User, Role, Permission, isPlatform } from "../../authentication/index.js";
+import { User, Role, isPlatform } from "../../authentication/index.js";
 import { Order } from "../../orders/index.js";
 import { Shop } from "../../shops/index.js";
-import { notify } from "../../notifications/index.js";
-import { getChannelProvider } from "../../collections/services/channels/index.js";
-import { PARTNER_ROLE_KEY, ACTIVE_ORDER_STATUSES, ASSIGNABLE_STATUSES, ACTIVE_ASSIGNMENT, maxActiveAssignments, assignmentNotifyChannels } from "../config/delivery.options.js";
+import { notify, notifyShopUsers } from "../../notifications/index.js";
+import { PARTNER_ROLE_KEY, ACTIVE_ORDER_STATUSES, ASSIGNABLE_STATUSES, ACTIVE_ASSIGNMENT, maxActiveAssignments } from "../config/delivery.options.js";
 import { ensureProfile, getMyProfile, partnerOrders, changeAvailability } from "./partner.service.js";
 import { setDeliveryStatus } from "./deliveryEvents.js";
 
@@ -51,31 +50,8 @@ const loadCount = (userId, transaction) => OrderAssignment.count({ where: { part
 // ---------- suchna ----------
 const orderNote = (order, shop) => ({ orderId: order.id, orderNumber: order.orderNumber, shopName: shop?.name || null, city: order.deliveryAddress?.city || null, amount: money(order.grandTotal) });
 
-/** Shop ke woh log jo assign karte hain (accept / reject ki suchna) */
-const shopAssigners = (shopId, transaction) =>
-  User.findAll({
-    where: { shopId, status: "active" },
-    attributes: ["id"],
-    include: [{ model: Role, as: "role", attributes: [], required: true, include: [{ model: Permission, as: "permissions", attributes: [], where: { key: "delivery.assign" }, through: { attributes: [] } }] }],
-    transaction,
-  });
-
-export const notifyShop = async (shopId, payload, transaction) => {
-  for (const u of await shopAssigners(shopId, transaction)) await notify(u.id, { ...payload, dedupeKey: payload.dedupeKey ? `${payload.dedupeKey}:${u.id}` : null }, { transaction });
-};
-
-/** App ke alawa SMS / WhatsApp (best-effort, transaction ke baad; fail ho to sirf log) */
-const sendExternal = async (partnerId, message) => {
-  const channels = assignmentNotifyChannels();
-  if (!channels.length) return;
-  const user = await User.findByPk(partnerId, { attributes: ["phone", "email"] });
-  for (const channel of channels) {
-    const provider = getChannelProvider(channel);
-    const to = channel === "email" ? user?.email : user?.phone;
-    if (!provider || !to) continue;
-    provider.send({ channel, to, message, subject: "New delivery" }).catch((err) => console.error(`[assignment] ${channel} notify failed:`, err.message));
-  }
-};
+/** Shop ke woh log jo assign karte hain (accept / reject / fail ki suchna). SMS / WhatsApp / email: templates + user ki pasand */
+export const notifyShop = (shopId, payload, transaction) => notifyShopUsers(shopId, "delivery.assign", payload, { transaction });
 
 // ---------- shop: assign ----------
 /** Is order ke liye partner: usi shop ke, chalu, verified, offline nahi; kitna kaam (capacity) ke saath */
@@ -138,17 +114,16 @@ export const assignOrder = async (actor, orderId, { partnerId, note }) => {
     const previous = current?.partnerId || null;
     if (current) {
       await cancelInside(current, actor, "reassigned", transaction);
-      await notify(previous, { type: "assignment.cancelled", title: `Order ${order.orderNumber} was given to another partner`, link: "/dashboard/deliveries", data: { ...orderNote(order, shop), reason: "reassigned" }, dedupeKey: `assignment:${current.id}:cancelled` }, { transaction });
+      await notify(previous, { type: "assignment.cancelled", title: `Order ${order.orderNumber} was given to another partner`, link: "/dashboard/deliveries", data: { ...orderNote(order, shop), reason: "reassigned" }, shopId: order.shopId, dedupeKey: `assignment:${current.id}:cancelled` }, { transaction });
     }
     const now = new Date();
     const assignment = await OrderAssignment.create({ orderId: order.id, shopId: order.shopId, partnerId: partner.id, status: "PENDING", assignedBy: actor.id, assignedAt: now, note }, { transaction });
     await order.update({ deliveryPartnerId: partner.id, assignedAt: now }, { transaction });
     await setDeliveryStatus({ order, assignment, status: "ASSIGNED", actor, note }, transaction);
     if (previous) await syncAvailability(previous, transaction);
-    await notify(partner.id, { type: "assignment.new", title: `New delivery: order ${order.orderNumber}`, link: "/dashboard/deliveries", data: { ...orderNote(order, shop), assignmentId: assignment.id }, dedupeKey: `assignment:${assignment.id}:new` }, { transaction });
-    return { id: assignment.id, partnerId: partner.id, message: `AgriQuick: New delivery ${order.orderNumber} from ${shop?.name || "your shop"}. Open the app to accept.` };
+    await notify(partner.id, { type: "assignment.new", title: `New delivery: order ${order.orderNumber}`, link: "/dashboard/deliveries", data: { ...orderNote(order, shop), assignmentId: assignment.id }, shopId: order.shopId, dedupeKey: `assignment:${assignment.id}:new` }, { transaction });
+    return { id: assignment.id };
   });
-  await sendExternal(result.partnerId, result.message);
   return getAssignment(actor, result.id);
 };
 
@@ -162,7 +137,7 @@ export const unassignOrder = async (actor, orderId, { reason } = {}) => {
     await order.update({ deliveryPartnerId: null, assignedAt: null }, { transaction });
     await syncAvailability(current.partnerId, transaction);
     const shop = await Shop.findByPk(order.shopId, { attributes: ["name"], transaction });
-    await notify(current.partnerId, { type: "assignment.cancelled", title: `Order ${order.orderNumber} was taken back`, link: "/dashboard/deliveries", data: { ...orderNote(order, shop), reason: reason || "removed" }, dedupeKey: `assignment:${current.id}:cancelled` }, { transaction });
+    await notify(current.partnerId, { type: "assignment.cancelled", title: `Order ${order.orderNumber} was taken back`, link: "/dashboard/deliveries", data: { ...orderNote(order, shop), reason: reason || "removed" }, shopId: order.shopId, dedupeKey: `assignment:${current.id}:cancelled` }, { transaction });
   });
   return { orderId, assigned: false };
 };
@@ -176,7 +151,7 @@ export const onOrderFinished = async (order, to, actor, transaction) => {
   else {
     await cancelInside(current, actor, "order_cancelled", transaction);
     const shop = await Shop.findByPk(order.shopId, { attributes: ["name"], transaction });
-    await notify(current.partnerId, { type: "assignment.cancelled", title: `Order ${order.orderNumber} was cancelled`, link: "/dashboard/deliveries", data: { ...orderNote(order, shop), reason: "order_cancelled" }, dedupeKey: `assignment:${current.id}:cancelled` }, { transaction });
+    await notify(current.partnerId, { type: "assignment.cancelled", title: `Order ${order.orderNumber} was cancelled`, link: "/dashboard/deliveries", data: { ...orderNote(order, shop), reason: "order_cancelled" }, shopId: order.shopId, dedupeKey: `assignment:${current.id}:cancelled` }, { transaction });
   }
   await syncAvailability(current.partnerId, transaction);
 };
@@ -342,7 +317,7 @@ export const acceptAssignment = (actor, id) =>
     await assignment.update({ status: "ACCEPTED", respondedAt: new Date() }, { transaction });
     await setDeliveryStatus({ order, assignment, status: "ACCEPTED", actor }, transaction);
     await syncAvailability(actor.id, transaction);
-    await notifyShop(order.shopId, { type: "assignment.accepted", title: `${user.name || "Partner"} accepted order ${order.orderNumber}`, link: `/dashboard/orders/details?id=${order.id}`, data: { orderId: order.id, orderNumber: order.orderNumber, partnerName: user.name }, dedupeKey: `assignment:${assignment.id}:accepted` }, transaction);
+    await notifyShop(order.shopId, { type: "assignment.accepted", title: `${user.name || "Partner"} accepted order ${order.orderNumber}`, link: `/dashboard/orders/details?id=${order.id}`, data: { orderId: order.id, orderNumber: order.orderNumber, partnerName: user.name }, shopId: order.shopId, dedupeKey: `assignment:${assignment.id}:accepted` }, transaction);
   });
 
 /** Mana: wajah zaroori; order phir khaali (board par "mana kiya" ke saath) */
@@ -351,7 +326,7 @@ export const rejectAssignment = (actor, id, { reason }) =>
     await assignment.update({ status: "REJECTED", respondedAt: new Date(), rejectReason: reason }, { transaction });
     if (order.deliveryPartnerId === actor.id) await order.update({ deliveryPartnerId: null, assignedAt: null }, { transaction });
     await syncAvailability(actor.id, transaction);
-    await notifyShop(order.shopId, { type: "assignment.rejected", title: `${actor.name || "Partner"} rejected order ${order.orderNumber}`, link: "/dashboard/assignments", data: { orderId: order.id, orderNumber: order.orderNumber, partnerName: actor.name, reason }, dedupeKey: `assignment:${assignment.id}:rejected` }, transaction);
+    await notifyShop(order.shopId, { type: "assignment.rejected", title: `${actor.name || "Partner"} rejected order ${order.orderNumber}`, link: "/dashboard/assignments", data: { orderId: order.id, orderNumber: order.orderNumber, partnerName: actor.name, reason }, shopId: order.shopId, dedupeKey: `assignment:${assignment.id}:rejected` }, transaction);
   });
 
 /** Partner: AVAILABLE / OFFLINE (BUSY apne aap) */

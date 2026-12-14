@@ -1,6 +1,6 @@
 // Delivery validators: (data) => { value, errors }
 import { str, optionalId, isId, pageParams, normalizePhone, EMAIL_RE } from "../../../core/validation.js";
-import { AVAILABILITY, VERIFICATION, VEHICLE_TYPES, ACCOUNT_STATUSES, LIMITS, ASSIGNMENT_STATUSES, PARTNER_STATUS_CHOICES, FAILURE_REASONS } from "../config/delivery.options.js";
+import { AVAILABILITY, VERIFICATION, VEHICLE_TYPES, ACCOUNT_STATUSES, LIMITS, ASSIGNMENT_STATUSES, PARTNER_STATUS_CHOICES, FAILURE_REASONS, RECEIVER_RELATIONS, PROOF_LIMITS, otpLength } from "../config/delivery.options.js";
 
 // Gaadi number (India): MH 12 AB 1234 / MH12AB1234 -> "MH12AB1234"
 const VEHICLE_RE = /^[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{1,4}$/;
@@ -236,4 +236,35 @@ export const locationSharingValidator = (data) => {
 export const locationValidator = (data) => {
   const errors = {};
   return { value: readPoint(data, errors, { required: true }), errors };
+};
+
+// ---------- delivery proof ----------
+/**
+ * POST /me/assignments/:id/confirm (multipart): otp, receiverName, receiverRelation, receiverPhone?, note?,
+ * locationConsent ("true") + lat / lng / accuracy (sirf sahmati par rakhe jaate hain), deviceTime? (ISO).
+ * Files (photos, signature) upload middleware jaanchta hai.
+ */
+export const confirmDeliveryValidator = (data) => {
+  const errors = {};
+  const otp = str(data.otp);
+  if (!otp) errors.otp = "OTP_REQUIRED";
+  else if (!new RegExp(`^\\d{${otpLength()}}$`).test(otp)) errors.otp = "DELIVERY_OTP_FORMAT";
+  const receiverName = str(data.receiverName);
+  if (receiverName.length < 2 || receiverName.length > PROOF_LIMITS.receiverName) errors.receiverName = receiverName ? "NAME_INVALID" : "RECEIVER_REQUIRED";
+  const receiverRelation = str(data.receiverRelation) || "SELF";
+  if (!RECEIVER_RELATIONS.includes(receiverRelation)) errors.receiverRelation = "RELATION_INVALID";
+  const rawPhone = str(data.receiverPhone);
+  const receiverPhone = rawPhone ? normalizePhone(rawPhone) : null;
+  if (rawPhone && !receiverPhone) errors.receiverPhone = "PHONE_INVALID";
+  const note = str(data.note);
+  if (note.length > PROOF_LIMITS.note) errors.note = "TEXT_TOO_LONG";
+  const locationConsent = data.locationConsent === true || data.locationConsent === "true";
+  const point = locationConsent ? readPoint(data, errors, { required: false }) : null;
+  let deviceTime = null;
+  if (str(data.deviceTime)) {
+    const d = new Date(str(data.deviceTime));
+    if (Number.isNaN(d.getTime())) errors.deviceTime = "DATE_INVALID";
+    else deviceTime = d;
+  }
+  return { value: { otp, receiverName, receiverRelation, receiverPhone, note: note || null, point, deviceTime }, errors };
 };
