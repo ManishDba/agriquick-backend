@@ -15,6 +15,7 @@ export const loadModules = (app) => {
     }
     // Kuch modules (jaise shops) abhi sirf models dete hain, routes nahi
     if (mod.router) app.use(`/api/${mod.basePath}`, mod.router);
+    mod.start?.(); // background kaam (jaise reminders ka scheduler) - sirf server par, scripts mein nahi
     enabled.push(mod.name);
   }
 

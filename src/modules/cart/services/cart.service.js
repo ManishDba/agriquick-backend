@@ -3,7 +3,7 @@ import sequelize from "../../../config/db.js";
 import AppError from "../../../core/AppError.js";
 import { CartItem } from "../models/index.js";
 import { LIMITS } from "../config/cart.options.js";
-import { resolveShoppingShop, loadVariantRows, allowsNegativeStock, packName, packState, maxQuantityFor } from "./catalog.service.js";
+import { resolveShoppingShop, loadVariantRows, allowsNegativeStock, packName, packState, maxQuantityFor, saleLine } from "./catalog.service.js";
 
 // Customer ki cart: har (user + shop) ki alag, database mein (login ke baad bhi wahi).
 // Daam hamesha aaj ka shop daam (catalog.service); stock/band packs har baar dobara jaanche jaate hain.
@@ -11,10 +11,6 @@ import { resolveShoppingShop, loadVariantRows, allowsNegativeStock, packName, pa
 
 const money = (v) => Math.round(Number(v || 0) * 100) / 100;
 const itemNotFound = () => new AppError("Cart item not found", 404, { code: "CART_ITEM_NOT_FOUND" });
-
-/** Line ki GST: daam mein shamil (andar ka hissa) ya upar se */
-const lineTax = (amount, rate, inclusive) =>
-  inclusive ? { included: money((amount * rate) / (100 + rate)), extra: 0 } : { included: 0, extra: money((amount * rate) / 100) };
 
 const toLine = (item, row, allowNegative) => {
   const quantity = item.quantity;
@@ -24,8 +20,8 @@ const toLine = (item, row, allowNegative) => {
   }
   const state = packState(row, allowNegative);
   const issue = state !== "ok" ? state : !allowNegative && quantity > row.stock ? "low_stock" : null;
-  const lineTotal = money(row.price * quantity);
-  const tax = lineTax(lineTotal, row.gstRate, row.taxInclusive);
+  const calc = saleLine({ price: row.price, quantity, gstRate: row.gstRate, taxInclusive: row.taxInclusive });
+  const lineTotal = calc.gross;
   const addedPrice = item.addedPrice === null ? null : money(item.addedPrice);
   return {
     id: item.id,
@@ -33,6 +29,7 @@ const toLine = (item, row, allowNegative) => {
     productId: row.productId,
     productName: row.productName,
     variantName: packName(row),
+    sku: row.sku,
     packSize: row.packSize,
     unit: row.unit,
     brand: row.brandId ? { id: row.brandId, name: row.brandName } : null,
@@ -45,8 +42,8 @@ const toLine = (item, row, allowNegative) => {
     lineTotal,
     gstRate: row.gstRate,
     taxInclusive: row.taxInclusive,
-    gstIncluded: tax.included,
-    gstExtra: tax.extra,
+    gstIncluded: row.taxInclusive ? calc.gst : 0,
+    gstExtra: row.taxInclusive ? 0 : calc.gst,
     stock: Math.max(0, row.stock),
     maxQuantity: maxQuantityFor(row, allowNegative),
     issue, // null | low_stock | out_of_stock | unavailable

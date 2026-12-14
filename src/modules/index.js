@@ -13,6 +13,13 @@ import products from "./products/index.js";
 import inventory from "./inventory/index.js";
 import purchases from "./purchases/index.js";
 import cart from "./cart/index.js";
+import orders from "./orders/index.js";
+import invoices from "./invoices/index.js";
+import payments from "./payments/index.js";
+import khata from "./khata/index.js";
+import collections from "./collections/index.js";
+import notifications from "./notifications/index.js";
+import delivery from "./delivery/index.js";
 
 const modules = [
   health,
@@ -27,8 +34,13 @@ const modules = [
   inventory, // shop-wise stock, itihaas, low stock (FEATURE_INVENTORY=false se band)
   purchases, // purchase orders + maal aana (FEATURE_PURCHASES=false se band)
   cart, // customer ki cart + wishlist (FEATURE_CART=false se band)
-  // orders,
-  // payments,
+  orders, // cart se order, status, itihaas (FEATURE_ORDERS=false se band)
+  invoices, // GST invoice + PDF, order confirm par apne aap (FEATURE_INVOICES=false se band)
+  payments, // order ke payments, refund, online gateway, receipt (FEATURE_PAYMENTS=false se band)
+  khata, // customer khata / udhar, ledger, statement (FEATURE_KHATA=false se band)
+  collections, // payment history + due reminders (FEATURE_COLLECTIONS=false se band)
+  notifications, // app ke andar suchnayein (bell)
+  delivery, // delivery partners, order assign, partner ki deliveries (FEATURE_DELIVERY=false se band)
 ];
 
 export default modules;

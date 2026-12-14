@@ -46,7 +46,7 @@ export const allowsNegativeStock = async (shopId, transaction) =>
 
 // ---------- pack (variant) ki jaankari ----------
 const variantSql = (filter) => `
-  SELECT v.id AS "variantId", v.name AS "variantName", v.pack_size AS "packSize", v.status AS "variantStatus",
+  SELECT v.id AS "variantId", v.name AS "variantName", v.pack_size AS "packSize", v.status AS "variantStatus", v.sku,
          p.id AS "productId", p.name AS "productName", p.slug, p.unit, p.gst_rate AS "gstRate",
          p.tax_inclusive AS "taxInclusive", p.status AS "productStatus",
          b.id AS "brandId", b.name AS "brandName", c.id AS "categoryId", c.name AS "categoryName",
@@ -83,6 +83,19 @@ export const loadVariantRows = async (shopId, { variantIds, productIds }, transa
     stock: qty(r.stock),
     sellable: r.productStatus === "active" && r.variantStatus === "active" && r.shopAvailable,
   }));
+};
+
+/**
+ * Bikri line ka hisaab (cart + order ek hi niyam):
+ *   gross = daam x maatra; net = gross - discount
+ *   GST daam mein shamil (taxInclusive): GST = net ka andar wala hissa, total = net
+ *   GST upar se: GST = net x rate%, total = net + GST
+ */
+export const saleLine = ({ price, quantity, gstRate, taxInclusive, discount = 0 }) => {
+  const gross = money(price * quantity);
+  const net = money(gross - discount);
+  const gst = taxInclusive ? money((net * gstRate) / (100 + gstRate)) : money((net * gstRate) / 100);
+  return { gross, discount: money(discount), taxable: taxInclusive ? money(net - gst) : net, gst, total: taxInclusive ? net : money(net + gst) };
 };
 
 export const packName = (row) => row.variantName || `${row.packSize} ${row.unit}`;

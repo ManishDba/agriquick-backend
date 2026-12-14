@@ -9,8 +9,11 @@ export const MOVEMENT_REASONS = {
   set: ["stock_count", "correction"],
 };
 
+// Sirf system (haath se nahi chuna jaata): delivery fail -> maal dukaan lauta (delivery module)
+export const SYSTEM_REASONS = ["delivery_failed"];
+
 export const MOVEMENT_TYPES = Object.keys(MOVEMENT_REASONS);
-export const ALL_REASONS = [...new Set(Object.values(MOVEMENT_REASONS).flat())];
+export const ALL_REASONS = [...new Set([...Object.values(MOVEMENT_REASONS).flat(), ...SYSTEM_REASONS])];
 
 // List filter: stock ki haalat
 export const STOCK_STATUSES = ["in_stock", "low", "out"];

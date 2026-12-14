@@ -16,12 +16,45 @@ import Supplier from "../src/modules/suppliers/models/supplier.model.js";
 import SupplierTransaction from "../src/modules/suppliers/models/supplierTransaction.model.js";
 import { Product, ProductImage } from "../src/modules/products/models/index.js";
 import { StockItem, StockMovement, InventorySetting } from "../src/modules/inventory/models/index.js";
+import { Order } from "../src/modules/orders/models/index.js";
+import { Invoice, InvoiceCounter } from "../src/modules/invoices/models/index.js";
+import { Payment } from "../src/modules/payments/models/index.js";
+import { KhataAccount, KhataEntry } from "../src/modules/khata/models/index.js";
+import { Reminder } from "../src/modules/collections/models/index.js";
+import { DeliveryPartner } from "../src/modules/delivery/models/index.js";
 import { PurchaseOrder, PurchaseOrderItem, PurchaseReceipt, PurchaseReceiptItem, PurchasePayment } from "../src/modules/purchases/models/index.js";
 
 export const DOMAIN = "@agriquick.test";
 export { sequelize, User, Role, Permission, OtpCode, Shop, Category, Brand, Supplier, createOtp };
 
 export const cleanup = async () => {
+  const testUsersSql = sequelize.literal(`(SELECT id FROM users WHERE email LIKE '%${DOMAIN}')`);
+  const testShopsSql = sequelize.literal("(SELECT id FROM shops WHERE slug LIKE 'test-shop-%')");
+  // Test khata (test shops / test customers ke): entries -> accounts; payments/orders/users/shops se PEHLE (RESTRICT)
+  const testAccounts = { [Op.or]: [{ shopId: { [Op.in]: testShopsSql } }, { customerId: { [Op.in]: testUsersSql } }] };
+  const accountIds = (await KhataAccount.findAll({ where: testAccounts, attributes: ["id"] })).map((a) => a.id);
+  await Reminder.destroy({ where: { [Op.or]: [{ shopId: { [Op.in]: testShopsSql } }, { accountId: accountIds }] } }); // khate se PEHLE
+  await KhataEntry.update({ reversalOfId: null }, { where: { accountId: accountIds } });
+  await KhataEntry.destroy({ where: { accountId: accountIds } });
+  await KhataAccount.destroy({ where: { id: accountIds } });
+  // Test payments: pehle refunds (payment ka RESTRICT), phir payments; orders se PEHLE
+  const testPayments = { [Op.or]: [{ customerId: { [Op.in]: testUsersSql } }, { shopId: { [Op.in]: testShopsSql } }] };
+  await Payment.destroy({ where: { ...testPayments, type: "refund" } });
+  await Payment.destroy({ where: testPayments });
+  // Test invoices (lines cascade) + counters: orders/shops se PEHLE (RESTRICT)
+  await Invoice.destroy({ where: { [Op.or]: [{ customerId: { [Op.in]: testUsersSql } }, { shopId: { [Op.in]: testShopsSql } }] } });
+  await InvoiceCounter.destroy({ where: { shopId: { [Op.in]: testShopsSql } } });
+  // Test orders (test customers / test shops ke): users, shops, products se PEHLE (RESTRICT). Lines + itihaas cascade.
+  await Order.destroy({
+    where: {
+      [Op.or]: [
+        { customerId: { [Op.in]: sequelize.literal(`(SELECT id FROM users WHERE email LIKE '%${DOMAIN}')`) } },
+        { shopId: { [Op.in]: sequelize.literal("(SELECT id FROM shops WHERE slug LIKE 'test-shop-%')") } },
+      ],
+    },
+  });
+  // Test delivery partners ki photo files (profile user ke saath cascade se hatti hai, file nahi)
+  for (const p of await DeliveryPartner.findAll({ where: { userId: { [Op.in]: testUsersSql }, photoKey: { [Op.ne]: null } } })) await removeFile(p.photoKey);
   await OtpCode.destroy({ where: { identifier: { [Op.like]: `%${DOMAIN}` } } });
   await User.destroy({ where: { email: { [Op.like]: `%${DOMAIN}` } } });
   const testShops = await Shop.findAll({ where: { slug: { [Op.like]: "test-shop-%" } } });

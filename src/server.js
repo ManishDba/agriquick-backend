@@ -17,7 +17,14 @@ app.use(
     credentials: true, // login cookie ke liye
   })
 );
-app.use(express.json());
+// rawBody: payment gateway webhook ka signature asli bytes par jaancha jata hai (payments module)
+app.use(
+  express.json({
+    verify: (req, res, buf) => {
+      if (req.originalUrl.startsWith("/api/payments/webhook")) req.rawBody = buf;
+    },
+  })
+);
 app.use(cookieParser());
 app.use(shopContext);
 
