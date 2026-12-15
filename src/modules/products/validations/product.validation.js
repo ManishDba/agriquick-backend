@@ -1,5 +1,5 @@
 // Product validators: (data) => { value, errors }   errors = { field: "CODE" } / { "variants.1.sku": "CODE" }
-import { str, optionalId, isId, pageParams, parseAmount, parseQuantity } from "../../../core/validation.js";
+import { str, optionalId, isId, pageParams, parseAmount, parseQuantity, parseHttpUrl } from "../../../core/validation.js";
 import { UNITS, GST_RATES, PRODUCT_STATUSES, LIMITS, SORTS } from "../config/product.options.js";
 
 const SKU_RE = /^[A-Z0-9][A-Z0-9._/-]{1,49}$/;
@@ -32,8 +32,10 @@ const readVariant = (raw, i, errors) => {
   const barcode = str(v.barcode);
   if (barcode && !BARCODE_RE.test(barcode)) at("barcode", "BARCODE_INVALID");
 
-  const sellingPrice = parseAmount(v.sellingPrice);
-  if (sellingPrice === null || sellingPrice <= 0) at("sellingPrice", "SELLING_PRICE_INVALID");
+  // Khaali = daam tay nahi (sirf global catalog mein chalta hai; shop product par service rokti hai)
+  const priceGiven = !(v.sellingPrice === undefined || v.sellingPrice === null || str(String(v.sellingPrice)) === "");
+  const sellingPrice = priceGiven ? parseAmount(v.sellingPrice) : null;
+  if (priceGiven && (sellingPrice === null || sellingPrice <= 0)) at("sellingPrice", "SELLING_PRICE_INVALID");
   const purchasePrice = str(String(v.purchasePrice ?? "")) === "" ? 0 : parseAmount(v.purchasePrice);
   if (purchasePrice === null || purchasePrice < 0) at("purchasePrice", "PURCHASE_PRICE_INVALID");
 
@@ -69,8 +71,29 @@ const readProduct = (data, { partial }) => {
     if (!UNITS.includes(value.unit)) errors.unit = "UNIT_INVALID";
   }
   if (has("gstRate")) {
-    value.gstRate = data.gstRate === undefined || data.gstRate === "" ? 0 : Number(data.gstRate);
-    if (!GST_RATES.includes(value.gstRate)) errors.gstRate = "GST_RATE_INVALID";
+    // null = abhi tay nahi (tay hone tak bikta nahi); khaali = 0 (purana tareeka)
+    value.gstRate = data.gstRate === null ? null : data.gstRate === undefined || data.gstRate === "" ? 0 : Number(data.gstRate);
+    if (value.gstRate !== null && !GST_RATES.includes(value.gstRate)) errors.gstRate = "GST_RATE_INVALID";
+  }
+  // Asli catalog ki jaankari (manufacturer, specs [{ label, value }], source URL)
+  if (has("manufacturer")) {
+    value.manufacturer = str(data.manufacturer) || null;
+    if (value.manufacturer && value.manufacturer.length > 150) errors.manufacturer = "MANUFACTURER_TOO_LONG";
+  }
+  if (has("sourceUrl")) {
+    const raw = str(data.sourceUrl);
+    value.sourceUrl = raw ? parseHttpUrl(raw, 500) : null;
+    if (raw && !value.sourceUrl) errors.sourceUrl = "SOURCE_URL_INVALID";
+  }
+  if (has("specifications")) {
+    const list = data.specifications ?? [];
+    if (!Array.isArray(list) || list.length > LIMITS.specifications) errors.specifications = "SPECIFICATIONS_INVALID";
+    else {
+      value.specifications = list
+        .map((row) => ({ label: str(row?.label), value: str(row?.value) }))
+        .filter((row) => row.label || row.value);
+      if (value.specifications.some((row) => !row.label || !row.value || row.label.length > 80 || row.value.length > 300)) errors.specifications = "SPECIFICATIONS_INVALID";
+    }
   }
   if (has("taxInclusive")) {
     value.taxInclusive = data.taxInclusive === undefined ? true : data.taxInclusive;
@@ -153,7 +176,7 @@ export const listProductsQueryValidator = (query) => {
     ids[field] = readId(query[field], field, code, errors);
   }
   if (status && !PRODUCT_STATUSES.includes(status)) errors.status = "STATUS_INVALID";
-  if (!["all", "global", "shop"].includes(scope)) errors.scope = "SCOPE_INVALID";
+  if (!["all", "global", "shop", "mine"].includes(scope)) errors.scope = "SCOPE_INVALID";
   if (!SORTS.includes(sort)) errors.sort = "SORT_INVALID";
   return { value: { search: search || undefined, status: status || undefined, scope, sort, ...ids, ...pageParams(query) }, errors };
 };

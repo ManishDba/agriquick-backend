@@ -2,6 +2,7 @@ import { Op } from "sequelize";
 import { User, Role, OtpCode } from "../models/index.js";
 import Shop from "../../shops/models/shop.model.js"; // seedha model (shops/index.js se import cycle na bane)
 import { getChannel } from "../channels/index.js";
+import { getEffectiveOtpConfig } from "./otpConfig.service.js";
 import { createOtp, verifyOtp } from "./otp.service.js";
 import { signAccessToken } from "./token.service.js";
 import { loadUserContext, toPublicUser } from "./userContext.service.js";
@@ -12,11 +13,11 @@ import AppError from "../../../core/AppError.js";
 
 const allowSelfSignup = () => (process.env.AUTH_ALLOW_SIGNUP || "true").toLowerCase() === "true";
 
+const channelUnavailable = () => new AppError("This login method is not available", 400, { code: "CHANNEL_UNAVAILABLE" });
+
 const resolveChannel = (channelName, rawIdentifier) => {
   const channel = getChannel(channelName);
-  if (!channel) {
-    throw new AppError("This login method is not available", 400, { code: "CHANNEL_UNAVAILABLE" });
-  }
+  if (!channel) throw channelUnavailable();
 
   const identifier = channel.normalize(rawIdentifier);
   if (!channel.isValidIdentifier(identifier)) {
@@ -37,26 +38,74 @@ const assertActive = (user) => {
 
 const noAccount = () => new AppError("No account found", 404, { code: "ACCOUNT_NOT_FOUND" });
 
-/** Step 1: OTP bhejna. language = email kis bhasha mein jaye (user ki pasand pehle) */
-export const requestLoginOtp = async ({ channel: channelName = "email", identifier: raw, ip, language }) => {
+/**
+ * OTP settings kis shop ki: maujooda user ki apni shop (platform user = global), naya user = jis shop se login.
+ * Channel chalu na ho to CHANNEL_UNAVAILABLE.
+ */
+const otpConfigFor = async (channel, user, requestShopId) => {
+  const config = await getEffectiveOtpConfig(user ? user.shopId : requestShopId);
+  if (!config.enabledChannels.includes(channel.name)) throw channelUnavailable();
+  return config;
+};
+
+const maskDestination = (to) => {
+  const [name, domain] = String(to).split("@");
+  return domain ? `${name.slice(0, 2)}***@${domain}` : `****${String(to).slice(-4)}`;
+};
+
+/**
+ * Pehla channel fail: fallback channel (settings) se wahi OTP bhejo. Pata: same tarah ka ho (SMS <-> WhatsApp)
+ * to wahi number, warna maujooda user ke profile se (email <-> mobile). -> { name, to } ya null
+ */
+const sendFallback = async (config, channel, identifier, user, message) => {
+  const name = config.fallbackChannel;
+  if (!name || name === channel.name || !config.enabledChannels.includes(name)) return null;
+  const fallback = getChannel(name);
+  if (!fallback) return null;
+  const to = fallback.userField === channel.userField ? identifier : user?.[fallback.userField];
+  if (!to) return null;
+  try {
+    await fallback.send({ ...message, to, provider: config.resolve(name).sender });
+    return { name, to };
+  } catch (error) {
+    console.error(`[auth] OTP fallback failed (${name}):`, error.message.split("\n")[0]);
+    return null;
+  }
+};
+
+/** Step 1: OTP bhejna. language = email kis bhasha mein jaye (user ki pasand pehle). shopId = jis shop se login */
+export const requestLoginOtp = async ({ channel: channelName = "email", identifier: raw, ip, language, shopId }) => {
   const { channel, identifier } = resolveChannel(channelName, raw);
 
   const user = await findUser(channel, identifier);
   assertActive(user);
   if (!user && !allowSelfSignup()) throw noAccount();
+  const config = await otpConfigFor(channel, user, shopId);
 
   const otp = await createOtp({ identifier, channel: channel.name, ip });
+  const message = {
+    code: otp.code,
+    expiresInSeconds: otp.expiresInSeconds,
+    language: user?.language || language,
+    userId: user?.id || null,
+    shopId: user ? user.shopId : null,
+  };
 
   try {
-    await channel.send({
-      to: identifier,
-      code: otp.code,
-      expiresInSeconds: otp.expiresInSeconds,
-      language: user?.language || language,
-      userId: user?.id || null,
-    });
+    await channel.send({ ...message, to: identifier, provider: config.resolve(channel.name).sender });
   } catch (error) {
     console.error(`[auth] OTP send failed (${channel.name}):`, error.message.split("\n")[0]);
+
+    const fallback = await sendFallback(config, channel, identifier, user, message);
+    if (fallback) {
+      return {
+        channel: channel.name,
+        deliveredVia: fallback.name,
+        destination: maskDestination(fallback.to),
+        expiresInSeconds: otp.expiresInSeconds,
+        resendAfterSeconds: otp.resendAfterSeconds,
+      };
+    }
 
     if (authConfig.otp.devConsoleFallback) {
       // Development fallback: asli OTP, sirf server terminal mein. Response mein OTP nahi jaata.
@@ -76,6 +125,7 @@ export const requestLoginOtp = async ({ channel: channelName = "email", identifi
   // Plain OTP response mein kabhi nahi
   return {
     channel: channel.name,
+    deliveredVia: channel.name,
     expiresInSeconds: otp.expiresInSeconds,
     resendAfterSeconds: otp.resendAfterSeconds,
   };
@@ -102,10 +152,12 @@ const startSession = async (user) => {
 /** Step 2: OTP verify -> user (nahi hai to CUSTOMER banao) -> token */
 export const verifyLoginOtp = async ({ channel: channelName = "email", identifier: raw, code, language, shopId }) => {
   const { channel, identifier } = resolveChannel(channelName, raw);
+  const existing = await findUser(channel, identifier);
+  await otpConfigFor(channel, existing, shopId);
 
   await verifyOtp({ identifier, channel: channel.name, code });
 
-  let user = await findUser(channel, identifier);
+  let user = existing;
   if (!user) {
     if (!allowSelfSignup()) throw noAccount();
     const role = await Role.findOne({ where: { key: SELF_SIGNUP_ROLE } });
@@ -121,34 +173,48 @@ export const verifyLoginOtp = async ({ channel: channelName = "email", identifie
   return startSession(user);
 };
 
-// ---------- SIRF development: demo accounts bina OTP ----------
-// Route tabhi lagta hai jab authConfig.devLogin.enabled ho (production mein kabhi nahi),
-// aur sirf @agriquick.local wale (db:seed-demo ke) accounts khulte hain.
+// ---------- SIRF development: Quick login (bina OTP) ----------
+// Route tabhi lagta hai jab authConfig.devLogin.enabled ho (DEV_LOGIN=true + production nahi).
+//   demo accounts (@agriquick.local): kahin se bhi (dev server par)
+//   baaki saare (asli) accounts: sirf isi computer se (localhost) - LAN / bahar se nahi
+// Band / blocked account nahi khulta (startSession jaanchta hai).
 
 const isDemoEmail = (email) => typeof email === "string" && email.endsWith(authConfig.devLogin.domain);
+const isLoopback = (ip) => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(String(ip || ""));
+const ROLE_ORDER = ["SUPER_ADMIN", "SHOP_ADMIN", "DELIVERY_PARTNER", "CUSTOMER"];
 
-export const listDemoAccounts = async () => {
+/** Quick login ki list: localhost se saare users, warna sirf demo */
+export const listDemoAccounts = async ({ ip } = {}) => {
   const users = await User.findAll({
-    where: { email: { [Op.like]: `%${authConfig.devLogin.domain}` } },
+    where: isLoopback(ip) ? {} : { email: { [Op.like]: `%${authConfig.devLogin.domain}` } },
     include: [{ model: Role, as: "role", attributes: ["key", "name"] }, { model: Shop, as: "shop", attributes: ["name"] }],
     order: [["id", "ASC"]],
+    limit: 200,
   });
-  return users.map((u) => ({
-    email: u.email,
-    name: u.name,
-    status: u.status,
-    role: { key: u.role.key, name: u.role.name },
-    shop: u.shop?.name || null,
-  }));
+  const rank = (u) => (ROLE_ORDER.indexOf(u.role.key) + 1 || 99);
+  return users
+    .sort((x, y) => rank(x) - rank(y) || String(x.name || x.email || "").localeCompare(String(y.name || y.email || "")))
+    .map((u) => ({
+      id: u.id,
+      email: u.email,
+      phone: u.phone,
+      name: u.name,
+      status: u.status,
+      demo: isDemoEmail(u.email),
+      role: { key: u.role.key, name: u.role.name },
+      shop: u.shop?.name || null,
+    }));
 };
 
-export const devLogin = async (rawEmail) => {
+/** { userId } ya { email } -> session. Asli account sirf localhost se */
+export const devLogin = async ({ email: rawEmail, userId } = {}, { ip } = {}) => {
+  const notFound = () => new AppError("Not found", 404, { code: "ROUTE_NOT_FOUND" });
+  if (!authConfig.devLogin.enabled) throw notFound();
   const email = String(rawEmail || "").trim().toLowerCase();
-  if (!authConfig.devLogin.enabled || !isDemoEmail(email)) {
-    throw new AppError("Not found", 404, { code: "ROUTE_NOT_FOUND" });
-  }
-  const user = await User.findOne({ where: { email } });
-  if (!user) throw noAccount();
+  const id = Number(userId);
+  const user = Number.isInteger(id) && id > 0 ? await User.findByPk(id) : email ? await User.findOne({ where: { email } }) : null;
+  if (!user) throw notFound();
+  if (!isDemoEmail(user.email) && !isLoopback(ip)) throw notFound(); // asli account: sirf localhost
   return startSession(user);
 };
 

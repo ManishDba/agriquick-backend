@@ -35,7 +35,7 @@ const packLabel = (packSize, unit) => `${Number(packSize)} ${unit}`;
 
 const serializeVariant = (v, product, shopId) => {
   const own = shopId && product.shopId === null ? v.shopPrices?.find((p) => p.shopId === shopId) : null;
-  const base = { purchasePrice: money(v.purchasePrice), sellingPrice: money(v.sellingPrice) };
+  const base = { purchasePrice: v.purchasePrice == null ? null : money(v.purchasePrice), sellingPrice: v.sellingPrice == null ? null : money(v.sellingPrice) };
   return {
     id: v.id,
     name: v.name || packLabel(v.packSize, product.unit),
@@ -48,6 +48,7 @@ const serializeVariant = (v, product, shopId) => {
     purchasePrice: own?.purchasePrice != null ? money(own.purchasePrice) : base.purchasePrice,
     sellingPrice: own?.sellingPrice != null ? money(own.sellingPrice) : base.sellingPrice,
     available: own ? own.isAvailable : true,
+    priceSet: (own?.sellingPrice ?? v.sellingPrice) != null, // daam tay nahi -> bikta nahi
     catalogPrice: base, // global catalog ka daam
     hasShopPrice: Boolean(own),
   };
@@ -56,7 +57,7 @@ const serializeVariant = (v, product, shopId) => {
 const serialize = (actor, p) => {
   const shopId = priceShopId(actor);
   const variants = (p.variants || []).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id).map((v) => serializeVariant(v, p, shopId));
-  const live = variants.filter((v) => v.status === "active" && v.available).map((v) => v.sellingPrice);
+  const live = variants.filter((v) => v.status === "active" && v.available && v.sellingPrice != null).map((v) => v.sellingPrice);
   const editable = canEditShared(actor, p);
   return {
     id: p.id,
@@ -70,15 +71,21 @@ const serialize = (actor, p) => {
     brand: p.brand ? { id: p.brand.id, name: p.brand.name } : null,
     supplier: p.supplier ? { id: p.supplier.id, name: p.supplier.name } : null,
     unit: p.unit,
-    gstRate: Number(p.gstRate),
+    gstRate: p.gstRate == null ? null : Number(p.gstRate),
+    manufacturer: p.manufacturer || null,
+    specifications: Array.isArray(p.specifications) ? p.specifications : [],
+    sourceUrl: p.sourceUrl || null,
+    catalogKey: p.catalogKey || null,
     taxInclusive: p.taxInclusive,
     status: p.status,
-    images: (p.images || []).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id).map((i) => ({ id: i.id, url: i.url })),
+    images: (p.images || []).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id).map((i) => ({ id: i.id, url: i.url, altText: i.altText || null, source: i.source || null, license: i.license || null, attribution: i.attribution || null })),
     variants,
     priceRange: live.length ? { min: Math.min(...live), max: Math.max(...live) } : null,
     canEdit: editable,
     // Shop admin global product ke variants ka apna daam rakh sakta hai
     canSetShopPrice: !isPlatform(actor) && p.shopId === null,
+    // Shop admin: global product meri shop mein hai? (apna daam rakha ya stock hai)
+    inShop: isPlatform(actor) ? null : p.shopId !== null || variants.some((v) => v.hasShopPrice) || Boolean(p.get?.("stockedHere")),
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
   };
@@ -89,7 +96,7 @@ const fullInclude = (shopId) => [
   { model: Category, as: "category", attributes: ["id", "name"] },
   { model: Brand, as: "brand", attributes: ["id", "name"] },
   { model: Supplier, as: "supplier", attributes: ["id", "name"] },
-  { model: ProductImage, as: "images", attributes: ["id", "url", "sortOrder"] },
+  { model: ProductImage, as: "images", attributes: ["id", "url", "sortOrder", "altText", "source", "license", "attribution"] },
   {
     model: ProductVariant,
     as: "variants",
@@ -97,8 +104,20 @@ const fullInclude = (shopId) => [
   },
 ];
 
+/** Shop ke paas is product ka stock hai? (global product shop mein "maujood" maana jaata hai) */
+const stockedHere = (shopId) =>
+  shopId ? [[sequelize.literal(`EXISTS (SELECT 1 FROM stock_items si WHERE si.product_id = "Product"."id" AND si.shop_id = ${Number(shopId)})`), "stockedHere"]] : [];
+
 const loadFull = (actor, ids, transaction) =>
-  Product.findAll({ where: { id: ids }, include: fullInclude(priceShopId(actor)), transaction });
+  Product.findAll({ where: { id: ids }, attributes: { include: stockedHere(priceShopId(actor)) }, include: fullInclude(priceShopId(actor)), transaction });
+
+/** Shop ke apne product par har pack ka daam zaroori (global catalog mein khaali chalta hai) */
+const requireShopPrices = (variants, shopId) => {
+  if (shopId === null) return;
+  variants.forEach((v, i) => {
+    if (v.sellingPrice == null) throw fieldError(400, "SELLING_PRICE_INVALID", `variants.${i}.sellingPrice`);
+  });
+};
 
 const findVisible = async (actor, id, transaction) => {
   const product = await Product.findByPk(id, { transaction });
@@ -217,6 +236,7 @@ export const createProduct = async (actor, data) => {
 
   const id = await sequelize.transaction(async (transaction) => {
     await checkRefs(data, shopId, transaction);
+    requireShopPrices(data.variants, shopId);
     const variants = await prepareVariants(data.variants, { name: data.name, unit: data.unit, shopId }, transaction);
     const product = await Product.create(
       {
@@ -231,6 +251,9 @@ export const createProduct = async (actor, data) => {
         gstRate: data.gstRate,
         taxInclusive: data.taxInclusive,
         status: data.status,
+        manufacturer: data.manufacturer ?? null,
+        specifications: data.specifications ?? [],
+        sourceUrl: data.sourceUrl ?? null,
         createdBy: actor.id,
       },
       { transaction }
@@ -260,6 +283,7 @@ export const updateProduct = async (actor, id, changes) => {
       variants.forEach((v, i) => {
         if (v.id && !byId.has(v.id)) throw fieldError(400, "VARIANT_NOT_FOUND", `variants.${i}.id`);
       });
+      requireShopPrices(variants, product.shopId);
       await prepareVariants(variants, { name: product.name, unit: product.unit, shopId: product.shopId, productId: product.id }, transaction);
 
       const keep = new Set(variants.filter((v) => v.id).map((v) => v.id));
@@ -359,6 +383,16 @@ const ORDER = {
 export const listProducts = async (actor, { search, status, scope, categoryId, brandId, supplierId, shopId, sort, page = 1, limit = 20 }) => {
   const where = { [Op.and]: [sharedVisibleWhere(actor, Op)] };
   if (scope === "global") where.shopId = null;
+  // Shop admin: "meri shop ka maal" = apne product + wo global jinka apna daam rakha ya stock hai
+  if (scope === "mine" && !isPlatform(actor)) {
+    const sid = Number(actor.shopId);
+    where[Op.and].push({
+      [Op.or]: [
+        { shopId: sid },
+        { id: { [Op.in]: sequelize.literal(`(SELECT v.product_id FROM product_variants v WHERE v.id IN (SELECT variant_id FROM variant_shop_prices WHERE shop_id = ${sid}) UNION SELECT product_id FROM stock_items WHERE shop_id = ${sid})`) } },
+      ],
+    });
+  }
   if (scope === "shop") where.shopId = isPlatform(actor) ? (shopId ?? { [Op.ne]: null }) : actor.shopId;
   else if (shopId && isPlatform(actor)) where[Op.and].push({ [Op.or]: [{ shopId: null }, { shopId }] });
   if (status) where.status = status;

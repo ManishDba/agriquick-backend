@@ -8,6 +8,7 @@ import { CartItem, assertCartReady, resolveShoppingShop, saleLine } from "../../
 import { reserveStock, releaseStock, applyStockMovement } from "../../inventory/index.js";
 import { emitOrderStatusChange, emitOrderPlaced } from "./orderEvents.js";
 import { NEXT_STATUS, CUSTOMER_CANCEL, DISCOUNT_STATUSES, STOCK_OUT_STATUSES, ORDER_STATUSES, deliveryCharge } from "../config/order.options.js";
+import { assertCheckoutMethod } from "../../payments/services/shopPaymentConfig.js"; // halka module (import ka chakkar nahi)
 
 // Kaun kya:
 //   platform (SUPER_ADMIN)              -> sab orders dekhe/sambhale (?shopId= se filter)
@@ -214,6 +215,8 @@ export const placeOrder = async (actor, data) => {
     const existing = await Order.findOne({ where: { customerId: actor.id, requestId: data.requestId }, attributes: ["id"], transaction });
     if (existing) return { id: existing.id, duplicate: true };
 
+    // Shop ne ye tareeka (COD / online) chalu rakha hai? (Super Admin > shop > Payment methods)
+    await assertCheckoutMethod(shopId, data.paymentMethod, transaction);
     const cart = await assertCartReady(actor.id, shopId, { transaction });
     const shop = await Shop.findByPk(shopId, { transaction });
     const lines = cart.items;

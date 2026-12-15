@@ -5,6 +5,7 @@ import { renderTemplate, pickLocale } from "./services/template.service.js";
 import { userChannels, isAllowed } from "./services/preference.service.js";
 import { runRetrySweep, sendOtpMessage, onProviderStatus, handleTwilioCallback } from "./services/dispatch.service.js";
 import { getChannelProvider, channelAvailability, registerProvider } from "./providers/index.js";
+import { registerOtpProvider, describeOtpProviders } from "./providers/otp.catalog.js";
 import { registerOrderNotifications } from "./integrations/orders.js";
 import { registerPaymentNotifications } from "./integrations/payments.js";
 import { registerShopNotifications } from "./integrations/shops.js";
@@ -41,6 +42,8 @@ export {
   getChannelProvider,
   channelAvailability,
   registerProvider,
+  registerOtpProvider,
+  describeOtpProviders,
 };
 
 let timer = null;

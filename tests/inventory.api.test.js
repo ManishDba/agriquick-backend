@@ -41,6 +41,7 @@ before(async () => {
   const local = await makeProduct("Test Inv Local", shopA.id, [10]); // shop A
   const bOnly = await makeProduct("Test Inv B Only", shopB.id, [1]); // shop B
   Object.assign(ids, { urea45: urea.variants[0].id, urea5: urea.variants[1].id, local10: local.variants[0].id, bOnly: bOnly.variants[0].id });
+  ids.ureaProduct = urea.product.id;
 
   await createUserWithRole(`super${DOMAIN}`, "SUPER_ADMIN");
   await createUserWithRole(`admin${DOMAIN}`, "SHOP_ADMIN", shopA.id, { name: "Ramesh Admin" });
@@ -64,8 +65,13 @@ test("pahunch: bina login 401; customer 403; platform ko shop chunni zaroori", a
   assert.equal((await s.get("/inventory/stock")).data.code, "SHOP_REQUIRED");
 });
 
-test("stock list: global + apne pack, doosri shop ke nahi; shuru mein 0", async () => {
-  const res = await a.get("/inventory/stock?search=test%20inv&limit=100");
+test("stock list: apne pack + wo global jo shop ne joda (daam rakha); doosri shop ke nahi; shuru mein 0", async () => {
+  // Global pack shop ne abhi joda nahi -> list mein nahi (poora catalog har shop mein nahi)
+  let res = await a.get("/inventory/stock?search=test%20inv&limit=100");
+  assert.deepEqual(res.data.items.map((i) => i.variantId), [ids.local10]);
+  // Shop "apni shop mein jodo" (apna daam) -> ab list mein, stock 0
+  for (const v of [ids.urea45, ids.urea5]) assert.equal((await a.put(`/products/${ids.ureaProduct}/variants/${v}/shop-price`, { sellingPrice: 100, isAvailable: true })).status, 200);
+  res = await a.get("/inventory/stock?search=test%20inv&limit=100");
   assert.equal(res.status, 200, JSON.stringify(res.data));
   const variants = res.data.items.map((i) => i.variantId);
   assert.ok(variants.includes(ids.urea45) && variants.includes(ids.urea5) && variants.includes(ids.local10));

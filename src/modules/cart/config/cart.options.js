@@ -14,4 +14,4 @@ export const LIMITS = {
 export const LINE_ISSUES = ["low_stock", "out_of_stock", "unavailable"];
 
 // Catalog sorting
-export const CATALOG_SORTS = ["name_asc", "price_asc", "price_desc", "newest"];
+export const CATALOG_SORTS = ["popular", "name_asc", "price_asc", "price_desc", "newest"]; // popular = is shop mein zyada bika

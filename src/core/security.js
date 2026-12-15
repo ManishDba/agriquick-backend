@@ -20,8 +20,10 @@ export const checkProductionEnv = () => {
   if (process.env.NODE_ENV !== "production") return [];
   const problems = [];
   for (const key of ["DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD", "CLIENT_URL", "PUBLIC_URL"]) if (!process.env[key]) problems.push(`${key} missing`);
-  for (const key of ["JWT_SECRET", "OTP_SECRET"]) if (!process.env[key] || process.env[key].length < 32) problems.push(`${key} must be at least 32 characters`);
+  for (const key of ["JWT_SECRET", "OTP_SECRET", "CONFIG_ENCRYPTION_KEY"]) if (!process.env[key] || process.env[key].length < 32) problems.push(`${key} must be at least 32 characters`);
   if (process.env.JWT_SECRET && process.env.JWT_SECRET === process.env.OTP_SECRET) problems.push("JWT_SECRET and OTP_SECRET must be different");
+  const configKey = process.env.CONFIG_ENCRYPTION_KEY;
+  if (configKey && (configKey === process.env.JWT_SECRET || configKey === process.env.OTP_SECRET)) problems.push("CONFIG_ENCRYPTION_KEY must be different from JWT_SECRET and OTP_SECRET");
   if (process.env.CLIENT_URL && !process.env.CLIENT_URL.startsWith("https://")) problems.push("CLIENT_URL must use https:// in production");
   if (process.env.DEV_LOGIN === "true") problems.push("DEV_LOGIN must be off in production");
   if (process.env.OTP_DEV_CONSOLE === "true") problems.push("OTP_DEV_CONSOLE must be off in production");

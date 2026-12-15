@@ -44,6 +44,9 @@ export const AUDITED_MODELS = {
   Offer: { module: "offers" },
   Complaint: { module: "complaints", ignore: ["lastActivityAt"] },
   Announcement: { module: "platform" },
+  OtpSetting: { module: "auth" }, // secretsCipher apne aap "[REDACTED]"
+  ShopPaymentSetting: { module: "payments" }, // shop ke bhugtan ke tareeke (secret "[REDACTED]")
+  PaymentAccount: { module: "payments" }, // paisa lene ke khate (UPI / bank / counter)
 };
 
 export const MODULES = [...new Set(["auth", ...Object.values(AUDITED_MODELS).map((m) => m.module)])].sort();

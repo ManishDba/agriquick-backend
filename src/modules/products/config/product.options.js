@@ -9,7 +9,11 @@ export const GST_RATES = [0, 0.25, 3, 5, 12, 18, 28];
 
 export const PRODUCT_STATUSES = ["active", "inactive"];
 
-export const LIMITS = { variants: 20, images: 6 };
+export const LIMITS = {
+  variants: 20,
+  images: 6,
+  specifications: 40, // product ki specs (label: value) ki ginti
+};
 
 // List ki sorting
 export const SORTS = ["name_asc", "name_desc", "newest", "oldest", "price_asc", "price_desc"];

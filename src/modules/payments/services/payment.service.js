@@ -1,12 +1,14 @@
 import { Op, QueryTypes } from "sequelize";
 import sequelize from "../../../config/db.js";
 import AppError from "../../../core/AppError.js";
-import { Payment } from "../models/index.js";
+import { Payment, PaymentAccount } from "../models/index.js";
+import { resolvePaymentAccount } from "./paymentAccounts.service.js";
 import { Order } from "../../orders/index.js";
 import { Shop } from "../../shops/index.js";
 import { User, isPlatform } from "../../authentication/index.js";
 import { todayInIndia } from "../../invoices/services/invoiceMath.js";
 import { getGateway } from "./gateways/index.js";
+import { gatewayForShop, checkoutOptionsForShop, assertCounterMethod, webhookGateways } from "./shopPaymentConfig.js";
 import { emitPaymentSuccess, emitPaymentCompleted } from "./paymentEvents.js";
 
 // Kaun kya:
@@ -82,6 +84,7 @@ const include = [
   { model: User, as: "recorder", attributes: ["id", "name"] },
   { model: Payment, as: "refundOf", attributes: ["id", "number", "method", "transactionId"] },
   { model: Payment, as: "refunds", attributes: ["id", "amount", "status"] },
+  { model: PaymentAccount, as: "account", attributes: ["id", "label", "type", "upiId", "accountNumber"] },
 ];
 // List: hasMany (refunds) ke bina, warna LIMIT galat rows par lagta
 const listInclude = include.filter((i) => i.as !== "refunds");
@@ -102,6 +105,7 @@ export const serialize = (p) => {
     gatewayOrderId: p.gatewayOrderId,
     failureReason: p.failureReason,
     note: p.note,
+    account: p.account ? { id: p.account.id, label: p.account.label, type: p.account.type, upiId: p.account.upiId, accountNumber: p.account.accountNumber ? `••••${String(p.account.accountNumber).slice(-4)}` : null } : null,
     order: p.order ? { id: p.order.id, orderNumber: p.order.orderNumber, grandTotal: money(p.order.grandTotal), status: p.order.status } : { id: p.orderId },
     shop: p.shop ? { id: p.shop.id, name: p.shop.name } : null,
     customer: p.customer ? { id: p.customer.id, name: p.customer.name, email: p.customer.email, phone: p.customer.phone } : null,
@@ -139,6 +143,8 @@ export const recordPayment = async (actor, data) => {
     if (order.status === "CANCELLED") throw new AppError("This order is cancelled", 409, { code: "ORDER_CANCELLED" });
     const due = amountDue(order);
     if (data.amount > due + 0.001) throw fieldError(409, "PAYMENT_EXCEEDS_DUE", "amount", { due });
+    await assertCounterMethod(order.shopId, data.method, transaction); // shop ne ye tareeka band kiya ho to nahi
+    const accountId = await resolvePaymentAccount({ shopId: order.shopId, method: data.method, accountId: data.accountId }, transaction); // kis khate mein aaya
     if (data.transactionId && (await Payment.findOne({ where: { type: "payment", method: data.method, transactionId: data.transactionId }, attributes: ["id"], transaction }))) {
       throw fieldError(409, "DUPLICATE_TRANSACTION", "transactionId");
     }
@@ -153,6 +159,7 @@ export const recordPayment = async (actor, data) => {
         shopId: order.shopId,
         customerId: order.customerId,
         method: data.method,
+        accountId,
         amount: data.amount,
         status: "SUCCESS",
         transactionId: data.transactionId,
@@ -173,13 +180,13 @@ export const recordPayment = async (actor, data) => {
 };
 
 // ---------- online (gateway) ----------
-export const getPaymentConfig = () => {
-  const gateway = getGateway();
-  return { online: { enabled: Boolean(gateway), gateway: gateway?.name || null } };
-};
+/** Checkout ke liye shop ke tareeke (cod, online + gateway, UPI) - shop ki settings se */
+export const getPaymentConfig = (shopId) => checkoutOptionsForShop(Number(shopId) || null);
 
-const requireGateway = () => {
-  const gateway = getGateway();
+/** Shop ka online gateway (apna Razorpay / .env) - band ho to galti */
+const requireGateway = async (shopId) => {
+  const options = await checkoutOptionsForShop(shopId);
+  const gateway = options.online.enabled ? await gatewayForShop(shopId) : null;
   if (!gateway) throw new AppError("Online payment is not available", 409, { code: "ONLINE_PAYMENT_DISABLED" });
   return gateway;
 };
@@ -197,7 +204,8 @@ const checkoutFor = (gateway, payment, order, actor) => ({
  * Gateway ko call transaction ke BAAHAR (network): fail ho to record FAILED.
  */
 export const startOnlinePayment = async (actor, { orderId }) => {
-  const gateway = requireGateway();
+  const shopOf = await Order.findByPk(orderId, { attributes: ["shopId"] });
+  const gateway = await requireGateway(shopOf?.shopId ?? null);
   const prepared = await sequelize.transaction(async (transaction) => {
     const order = await lockOrder(actor, orderId, transaction);
     if (order.status === "CANCELLED") throw new AppError("This order is cancelled", 409, { code: "ORDER_CANCELLED" });
@@ -277,8 +285,8 @@ const findOwnOnline = async (actor, paymentId) => {
 
 /** Checkout ke baad customer ka browser: signature (gateway secret se) jaancho, phir SUCCESS */
 export const verifyOnlinePayment = async (actor, { paymentId, gatewayOrderId, gatewayPaymentId, signature }) => {
-  const gateway = requireGateway();
   const payment = await findOwnOnline(actor, paymentId);
+  const gateway = await requireGateway(payment.shopId);
   if (payment.gatewayOrderId !== gatewayOrderId || payment.gateway !== gateway.name || !gateway.verifyCheckout({ gatewayOrderId, gatewayPaymentId, signature })) {
     throw new AppError("Payment could not be verified", 400, { code: "PAYMENT_VERIFICATION_FAILED" });
   }
@@ -308,9 +316,11 @@ export const mockComplete = async (actor, { paymentId, outcome }) => {
  * Anjaana event / record -> 200 (gateway baar-baar na bheje).
  */
 export const handleWebhook = async (gatewayName, rawBody, headers, body) => {
-  const gateway = getGateway();
-  if (!gateway || gateway.name !== gatewayName) throw new AppError("Not found", 404, { code: "ROUTE_NOT_FOUND" });
-  if (!rawBody || !gateway.verifyWebhook(rawBody, headers)) throw new AppError("Invalid signature", 400, { code: "WEBHOOK_SIGNATURE_INVALID" });
+  // .env wala + har shop ka apna account: jiske webhook secret se signature mile wahi
+  const candidates = await webhookGateways(gatewayName);
+  if (!candidates.length) throw new AppError("Not found", 404, { code: "ROUTE_NOT_FOUND" });
+  const gateway = rawBody ? candidates.find((g) => g.verifyWebhook(rawBody, headers)) : null;
+  if (!gateway) throw new AppError("Invalid signature", 400, { code: "WEBHOOK_SIGNATURE_INVALID" });
 
   const event = gateway.parseEvent(body);
   if (event.type === "payment.success") await completeGatewayPayment(event);
@@ -353,7 +363,8 @@ export const refundPayment = async (actor, paymentId, { amount, reason, requestI
     if (amount > available + 0.001) throw fieldError(409, "REFUND_EXCEEDS_PAYMENT", "amount", { available });
 
     const online = payment.method === "ONLINE";
-    if (online && (!getGateway() || getGateway().name !== payment.gateway)) {
+    const shopGateway = online ? await gatewayForShop(payment.shopId, transaction) : null;
+    if (online && (!shopGateway || shopGateway.name !== payment.gateway)) {
       throw new AppError("Online refund is not available right now", 409, { code: "ONLINE_REFUND_UNAVAILABLE" });
     }
     const { id, number } = await nextIdentity("refund", transaction);
@@ -366,6 +377,7 @@ export const refundPayment = async (actor, paymentId, { amount, reason, requestI
         shopId: payment.shopId,
         customerId: payment.customerId,
         method: payment.method,
+        accountId: payment.accountId, // refund usi khate se
         amount,
         status: online ? "PENDING" : "SUCCESS",
         paymentDate: todayInIndia(),
@@ -384,14 +396,14 @@ export const refundPayment = async (actor, paymentId, { amount, reason, requestI
       await emitPaymentSuccess({ payment: refundRow, order, actor }, { transaction }); // jaise khata: udhar wapas
       await emitPaymentCompleted({ payment: refundRow, order }, { transaction });
     }
-    return { id, duplicate: false, online, gatewayPaymentId: payment.transactionId };
+    return { id, duplicate: false, online, gatewayPaymentId: payment.transactionId, shopId: payment.shopId };
   });
 
   if (prepared.online && !prepared.duplicate) {
     const refund = await Payment.findByPk(prepared.id);
     let outcome;
     try {
-      const res = await getGateway().refund({ gatewayPaymentId: prepared.gatewayPaymentId, amount: money(refund.amount) });
+      const res = await (await gatewayForShop(prepared.shopId)).refund({ gatewayPaymentId: prepared.gatewayPaymentId, amount: money(refund.amount) });
       outcome = { transactionId: res.gatewayRefundId, status: res.status, ...(res.status === "SUCCESS" ? { completedAt: new Date() } : {}) };
     } catch (err) {
       outcome = { status: "FAILED", failureReason: "Gateway refund failed", error: err };
@@ -416,7 +428,14 @@ export const getOrderPayments = async (actor, orderId) => {
   const rows = await Payment.findAll({ where: { orderId }, include, order: [["createdAt", "ASC"], ["id", "ASC"]] });
   const due = amountDue(order);
   const open = order.status !== "CANCELLED" && due > 0;
+  const shopOptions = await checkoutOptionsForShop(order.shopId);
   return {
+    upi: shopOptions.upi, // grahak ko shop ka UPI (QR / ID)
+    counterMethods: shopOptions.counterMethods, // shop par darj hone wale tareeke (form)
+    // Staff ke form ke liye: shop ke chalu khate (kis khate mein aaya). Grahak ko nahi.
+    accounts: isManager(actor)
+      ? (await PaymentAccount.findAll({ where: { shopId: order.shopId, status: "active" }, order: [["isDefault", "DESC"], ["label", "ASC"]] })).map((acc) => ({ id: acc.id, type: acc.type, label: acc.label, upiId: acc.upiId, isDefault: acc.isDefault, accountNumber: acc.accountNumber ? `••••${String(acc.accountNumber).slice(-4)}` : null }))
+      : [],
     order: {
       id: order.id,
       orderNumber: order.orderNumber,
@@ -431,7 +450,7 @@ export const getOrderPayments = async (actor, orderId) => {
     actions: {
       record: isManager(actor) && open,
       refund: isManager(actor),
-      payOnline: actor.role.scope === "self" && order.customerId === actor.id && open && Boolean(getGateway()),
+      payOnline: actor.role.scope === "self" && order.customerId === actor.id && open && shopOptions.online.enabled,
     },
   };
 };
@@ -439,7 +458,7 @@ export const getOrderPayments = async (actor, orderId) => {
 // ---------- itihaas (list) + jod ----------
 const escapeLike = (text) => text.replace(/[%_\\]/g, "\\$&");
 
-export const listPayments = async (actor, { search, type, method, status, from, to, shopId, page = 1, limit = 20 }) => {
+export const listPayments = async (actor, { search, type, method, status, from, to, shopId, accountId, page = 1, limit = 20 }) => {
   const scope = accessWhere(actor);
   if (!scope) throw new AppError("You do not have permission to do this", 403, { code: "PERMISSION_DENIED" });
   const base = { ...scope };
@@ -458,6 +477,7 @@ export const listPayments = async (actor, { search, type, method, status, from, 
   if (type) where.type = type;
   if (method) where.method = method;
   if (status) where.status = status;
+  if (accountId) where.accountId = accountId; // account-wise itihaas
 
   const searchInclude = [{ model: Order, as: "order", attributes: [] }];
   const [{ rows, count }, totals, outstanding] = await Promise.all([

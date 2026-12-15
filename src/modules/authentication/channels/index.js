@@ -1,20 +1,12 @@
 import email from "./email.channel.js";
-import { authConfig } from "../config/auth.config.js";
+import { sms, whatsapp } from "./phone.channels.js";
 
-// OTP channel registry.
-// Future: sms.channel.js / whatsapp.channel.js banao (same contract),
-// yahan jodo, aur .env mein AUTH_OTP_CHANNELS=email,sms likho.
-// OTP service, controllers ya frontend flow badalna nahi padega.
-const registry = {
-  email,
-  // sms,
-  // whatsapp,
-};
+// OTP channel registry (pehchaan ka tareeka: email / mobile).
+// Kaunse chalu hain aur kis provider se jaate hain: OTP settings (services/otpConfig.service.js) -
+// Super Admin screen se (shop / global), warna .env AUTH_OTP_CHANNELS.
+// Naya channel = same contract wali file + yahan ek entry. OTP service / controllers nahi badalte.
+const registry = { email, sms, whatsapp };
 
-export const getChannel = (name) => {
-  if (!authConfig.enabledChannels.includes(name)) return null;
-  return registry[name] || null;
-};
+export const CHANNEL_NAMES = Object.keys(registry);
 
-export const listEnabledChannels = () =>
-  authConfig.enabledChannels.filter((name) => registry[name]);
+export const getChannel = (name) => registry[name] || null;

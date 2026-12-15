@@ -89,13 +89,15 @@ const mask = (to) => {
  * Login OTP bhejo (abhi, isi request mein). Itihaas mein sirf "bheja / fail" - OTP, sandesh, poora pata nahi.
  * Fail -> throw (auth apna dev fallback / OTP radd khud karta hai). Retry nahi (naya OTP user maangta hai).
  */
-export const sendOtpMessage = async ({ channel = "EMAIL", to, code, minutes, language, userId = null }) => {
+export const sendOtpMessage = async ({ channel = "EMAIL", to, code, minutes, language, userId = null, shopId = null, provider: chosen }) => {
   if (!EXTERNAL_CHANNELS.includes(channel)) throw new Error(`OTP channel not supported: ${channel}`);
   const locale = pickLocale(language);
   const msg = await renderTemplate("auth.otp", channel, locale, { code, minutes });
-  const provider = getChannelProvider(channel, { purpose: "otp" });
+  // provider: OTP settings (Super Admin, shop / global) ka chuna hua; na diya ho to .env wala (purana tareeka)
+  const provider = chosen === undefined ? getChannelProvider(channel, { purpose: "otp" }) : chosen;
   const row = await NotificationDelivery.create({
     userId,
+    shopId,
     event: "auth.otp",
     category: "security",
     channel,

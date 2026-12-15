@@ -17,3 +17,5 @@ const make = (limit, windowMinutes) =>
 
 export const otpRequestLimiter = make(10, 15);
 export const otpVerifyLimiter = make(20, 15);
+// Super Admin: OTP settings ke "test connection / test OTP" (login ki ginti se alag)
+export const otpTestLimiter = make(30, 15);

@@ -27,11 +27,11 @@ try {
   await seedRolesAndPermissions();
   console.log("Roles & permissions ready");
 
-  const [shop] = await Shop.findOrCreate({
-    where: { slug: "agriquick" },
-    defaults: { name: "AgriQuick" },
-  });
-  console.log(`Default shop id: ${shop.id}`);
+  // Default shop sirf bilkul naye database mein (koi shop na ho). Chal rahe app mein nayi shop nahi banti.
+  if ((await Shop.count()) === 0) {
+    const shop = await Shop.create({ name: "AgriQuick", slug: "agriquick" });
+    console.log(`Default shop banai: id ${shop.id}`);
+  } else console.log("Shops pehle se hain - default shop nahi banai");
 
   const adminEmail = process.env.SUPER_ADMIN_EMAIL;
   if (adminEmail) {

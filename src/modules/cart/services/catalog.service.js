@@ -12,7 +12,13 @@ import { LIMITS } from "../config/cart.options.js";
 // Cart, wishlist aur catalog teeno isi se (niyam ek jagah):
 //   daam      = shop ka apna (global product par VariantShopPrice) warna catalog daam (products module jaisa)
 //   stock     = quantity - reserved (inventory module jaisa); shop "minus stock" chalu rakhe to stock rok nahi
-//   bikta hai = product + pack chalu, aur shop ne "hamari shop mein nahi" (isAvailable false) na kiya ho
+//   bikta hai = product + pack chalu, shop ne "hamari shop mein nahi" (isAvailable false) na kiya ho,
+//               daam aur GST tay hon (asli catalog mein anuman se nahi bharte)
+//   shop mein hai = shop ka apna product, ya global jiska shop ne apna daam rakha / stock rakha (warna customer ko nahi dikhta)
+
+// SQL tukde (p = products, v = variants, sp = shop ka daam, s = shop ka stock)
+const CARRIED = "(p.shop_id IS NOT NULL OR sp.id IS NOT NULL OR s.id IS NOT NULL)";
+const PRICED = "(COALESCE(sp.selling_price, v.selling_price) IS NOT NULL AND p.gst_rate IS NOT NULL)";
 
 const money = (v) => Math.round(Number(v || 0) * 100) / 100;
 const qty = (v) => Math.round(Number(v || 0) * 1000) / 1000;
@@ -52,8 +58,10 @@ const variantSql = (filter) => `
          p.tax_inclusive AS "taxInclusive", p.status AS "productStatus",
          b.id AS "brandId", b.name AS "brandName", c.id AS "categoryId", c.name AS "categoryName",
          (SELECT i.url FROM product_images i WHERE i.product_id = p.id ORDER BY i.sort_order, i.id LIMIT 1) AS image,
+         (SELECT i.alt_text FROM product_images i WHERE i.product_id = p.id ORDER BY i.sort_order, i.id LIMIT 1) AS "imageAlt",
          COALESCE(sp.selling_price, v.selling_price) AS price,
-         COALESCE(sp.is_available, TRUE) AS "shopAvailable",
+         (COALESCE(sp.is_available, TRUE) AND ${CARRIED} AND ${PRICED}) AS "shopAvailable",
+         ${CARRIED} AS carried,
          COALESCE(s.quantity, 0) - COALESCE(s.reserved, 0) AS stock
   FROM products p
   JOIN product_variants v ON v.product_id = p.id
@@ -122,8 +130,8 @@ export const productCards = async (shopId, userId, productIds) => {
   const [rows, allowNegative, cartRows, wishRows] = await Promise.all([
     loadVariantRows(shopId, { productIds }),
     allowsNegativeStock(shopId),
-    CartItem.findAll({ where: { userId, shopId }, attributes: ["variantId", "quantity"] }),
-    WishlistItem.findAll({ where: { userId, shopId, productId: productIds }, attributes: ["productId"] }),
+    userId ? CartItem.findAll({ where: { userId, shopId }, attributes: ["variantId", "quantity"] }) : [], // guest: cart browser mein
+    userId ? WishlistItem.findAll({ where: { userId, shopId, productId: productIds }, attributes: ["productId"] }) : [],
   ]);
   const inCart = new Map(cartRows.map((c) => [c.variantId, c.quantity]));
   const wished = new Set(wishRows.map((w) => w.productId));
@@ -139,6 +147,7 @@ export const productCards = async (shopId, userId, productIds) => {
     .map((id) => {
       const packs = byProduct.get(id);
       const first = packs[0];
+      const carried = packs.some((r) => r.carried);
       const variants = packs
         .filter((r) => r.sellable)
         .map((r) => ({
@@ -163,9 +172,11 @@ export const productCards = async (shopId, userId, productIds) => {
         brand: first.brandId ? { id: first.brandId, name: first.brandName } : null,
         category: first.categoryId ? { id: first.categoryId, name: first.categoryName } : null,
         image: first.image,
+        imageAlt: first.imageAlt || first.productName,
         status,
         priceRange: prices.length ? { min: Math.min(...prices), max: Math.max(...prices) } : null,
         inWishlist: wished.has(id),
+        carried,
         variants,
       };
     });
@@ -176,17 +187,21 @@ const SELLABLE_PACK = `
   FROM product_variants v
   LEFT JOIN variant_shop_prices sp ON sp.variant_id = v.id AND sp.shop_id = :shopId AND p.shop_id IS NULL
   LEFT JOIN stock_items s ON s.variant_id = v.id AND s.shop_id = :shopId
-  WHERE v.product_id = p.id AND v.status = 'active' AND COALESCE(sp.is_available, TRUE)`;
+  WHERE v.product_id = p.id AND v.status = 'active' AND COALESCE(sp.is_available, TRUE) AND ${CARRIED} AND ${PRICED}`;
 const MIN_PRICE = `(SELECT MIN(COALESCE(sp.selling_price, v.selling_price)) ${SELLABLE_PACK})`;
 
+const SOLD = `(SELECT COALESCE(SUM(oi.quantity), 0) FROM order_items oi JOIN orders o ON o.id = oi.order_id
+  WHERE oi.product_id = p.id AND o.shop_id = :shopId AND o.status <> 'CANCELLED')`;
+
 const ORDER = {
+  popular: `${SOLD} DESC, p.name ASC`,
   name_asc: "p.name ASC",
   price_asc: `${MIN_PRICE} ASC NULLS LAST`,
   price_desc: `${MIN_PRICE} DESC NULLS LAST`,
   newest: "p.created_at DESC",
 };
 
-export const listCatalog = async (actor, { shopId: rawShopId, search, categoryId, brandId, sort, inStock, page, limit }) => {
+export const listCatalog = async (actor, { shopId: rawShopId, search, categoryIds = [], brandIds = [], sort, inStock, page, limit }) => {
   const shopId = await resolveShoppingShop(actor, rawShopId);
   const replacements = { shopId, limit, offset: (page - 1) * limit };
   const where = ["(p.shop_id IS NULL OR p.shop_id = :shopId)", "p.status = 'active'"];
@@ -197,14 +212,14 @@ export const listCatalog = async (actor, { shopId: rawShopId, search, categoryId
     replacements.search = `%${escapeLike(search)}%`;
     where.push(`(p.name ILIKE :search OR EXISTS (SELECT 1 FROM product_variants x WHERE x.product_id = p.id AND (x.sku ILIKE :search OR x.barcode ILIKE :search)))`);
   }
-  if (categoryId) {
-    replacements.categoryIds = await descendantIds(categoryId); // subcategories samet
-    if (!replacements.categoryIds.length) replacements.categoryIds = [0];
+  if (categoryIds.length) {
+    const all = (await Promise.all(categoryIds.map((id) => descendantIds(id)))).flat(); // subcategories samet
+    replacements.categoryIds = all.length ? [...new Set(all)] : [0];
     where.push("p.category_id IN (:categoryIds)");
   }
-  if (brandId) {
-    replacements.brandId = brandId;
-    where.push("p.brand_id = :brandId");
+  if (brandIds.length) {
+    replacements.brandIds = brandIds;
+    where.push("p.brand_id IN (:brandIds)");
   }
 
   const whereSql = where.join(" AND ");
@@ -226,9 +241,96 @@ export const listCatalog = async (actor, { shopId: rawShopId, search, categoryId
 /** Ek product (customer ka product page): card + vivaran + saari tasveerein. Shop mein na bike to 404 */
 export const getCatalogProduct = async (actor, productId, { shopId: rawShopId }) => {
   const shopId = await resolveShoppingShop(actor, rawShopId);
-  const product = await Product.findOne({ where: { id: productId, status: "active" }, attributes: ["id", "description", "shopId"], include: [{ model: ProductImage, as: "images", attributes: ["url", "sortOrder", "id"] }] });
+  const product = await Product.findOne({
+    where: { id: productId, status: "active" },
+    attributes: ["id", "description", "shopId", "manufacturer", "specifications", "sourceUrl"],
+    include: [{ model: ProductImage, as: "images", attributes: ["url", "sortOrder", "id", "altText", "license", "attribution", "source"] }],
+  });
   const [card] = product && (product.shopId === null || product.shopId === shopId) ? await productCards(shopId, actor.id, [productId]) : [];
-  if (!card) throw new AppError("Product not found", 404, { code: "PRODUCT_NOT_FOUND" });
-  const images = product.images.slice().sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id).map((i) => i.url);
-  return { shopId, product: { ...card, description: product.description || null, images } };
+  if (!card || !card.carried) throw new AppError("Product not found", 404, { code: "PRODUCT_NOT_FOUND" }); // shop ne nahi joda
+  const sorted = product.images.slice().sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+  return {
+    shopId,
+    product: {
+      ...card,
+      description: product.description || null,
+      manufacturer: product.manufacturer || null,
+      specifications: Array.isArray(product.specifications) ? product.specifications : [],
+      sourceUrl: product.sourceUrl || null,
+      images: sorted.map((i) => i.url),
+      imageDetails: sorted.map((i) => ({ url: i.url, altText: i.altText || null, license: i.license || null, attribution: i.attribution || null, source: i.source || null })),
+    },
+  };
+};
+
+// ---------- storefront (home page): shop ki jaankari + categories + do product sections ----------
+// Section 1: khad + fasal suraksha (fertilizers / pesticides ki shreni), section 2: baaki (beej, growth, upkaran).
+// Kram: zyada bika (is shop ke order, cancel chhod kar) -> stock mein -> naya. Sirf bikne wale (daam + GST + shop mein).
+const FIRST_SECTION_ROOTS = ["fertilizers", "pesticides"];
+
+export const storefront = async (actor, { shopId: rawShopId }) => {
+  const shopId = await resolveShoppingShop(actor, rawShopId);
+  const shop = await Shop.findByPk(shopId, { attributes: ["id", "name", "ownerName", "phone", "email", "address", "city", "state", "pincode", "logoUrl"] });
+  const categories = await sequelize.query(
+    `SELECT id, name, slug, parent_id AS "parentId", description FROM categories
+     WHERE status = 'active' AND (shop_id IS NULL OR shop_id = :shopId) ORDER BY sort_order, name`,
+    { replacements: { shopId }, type: QueryTypes.SELECT }
+  );
+  const products = await sequelize.query(
+    `SELECT p.id, p.category_id AS "categoryId", p.brand_id AS "brandId", b.name AS "brandName",
+            COALESCE((SELECT SUM(oi.quantity) FROM order_items oi JOIN orders o ON o.id = oi.order_id
+                      WHERE oi.product_id = p.id AND o.shop_id = :shopId AND o.status <> 'CANCELLED'), 0)::float AS sold,
+            EXISTS (SELECT 1 ${SELLABLE_PACK} AND COALESCE(s.quantity, 0) - COALESCE(s.reserved, 0) > 0) AS "inStock"
+     FROM products p LEFT JOIN brands b ON b.id = p.brand_id
+     WHERE (p.shop_id IS NULL OR p.shop_id = :shopId) AND p.status = 'active' AND EXISTS (SELECT 1 ${SELLABLE_PACK})
+     ORDER BY sold DESC, "inStock" DESC, p.created_at DESC, p.id DESC`,
+    { replacements: { shopId }, type: QueryTypes.SELECT }
+  );
+
+  // Har category ki jad (top level) - subcategory ka product jad mein gina jaata hai
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const rootOf = (id) => {
+    let c = byId.get(id);
+    for (let i = 0; c?.parentId && byId.has(c.parentId) && i < 5; i += 1) c = byId.get(c.parentId);
+    return c || null;
+  };
+  // Har category ki ginti: apne + subcategories ke bikne wale products
+  const counts = new Map();
+  for (const p of products) {
+    for (let c = byId.get(p.categoryId), i = 0; c && i < 5; c = byId.get(c.parentId), i += 1) counts.set(c.id, (counts.get(c.id) || 0) + 1);
+  }
+  // Tiles: saari shreniyan kram se (Fertilizers, Seeds, Pesticides, Insecticides...) - sirf jinme maal hai
+  const tiles = categories
+    .map((c) => ({ id: c.id, name: c.name, slug: c.slug, description: c.description, parentId: c.parentId, productCount: counts.get(c.id) || 0 }))
+    .filter((c) => c.productCount > 0);
+
+  /** Bikri barabar ho to shreni-wise baari-baari (ek hi tarah ka maal na bhare) */
+  const mix = (list, n) => {
+    const sold = list.filter((p) => p.sold > 0);
+    const groups = new Map();
+    for (const p of list.filter((x) => x.sold <= 0)) {
+      const key = p.categoryId;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(p);
+    }
+    const queues = [...groups.values()].map((g) => g.sort((a, b) => Number(b.inStock) - Number(a.inStock) || a.id - b.id));
+    const out = [...sold];
+    while (out.length < n && queues.some((q) => q.length)) for (const q of queues) if (q.length && out.length < n) out.push(q.shift());
+    return out.slice(0, n);
+  };
+  const firstRootIds = new Set(categories.filter((c) => FIRST_SECTION_ROOTS.includes(c.slug)).map((c) => c.id));
+  const first = mix(products.filter((p) => firstRootIds.has(rootOf(p.categoryId)?.id)), 8);
+  const rest = mix(products.filter((p) => !first.includes(p)), 8);
+  const [featured, seasonal] = await Promise.all([productCards(shopId, actor.id, first.map((p) => p.id)), productCards(shopId, actor.id, rest.map((p) => p.id))]);
+
+  return {
+    shopId,
+    shop: shop ? shop.toJSON() : null,
+    categories: tiles,
+    // Filters ke liye: brand + kitne bikne wale products
+    brands: [...products.reduce((m, p) => (p.brandId ? m.set(p.brandId, { id: p.brandId, name: p.brandName, productCount: (m.get(p.brandId)?.productCount || 0) + 1 }) : m), new Map()).values()].sort((a, b) => a.name.localeCompare(b.name)),
+    featured,
+    seasonal,
+    totals: { products: products.length, inStock: products.filter((p) => p.inStock).length },
+  };
 };

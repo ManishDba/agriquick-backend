@@ -4,10 +4,19 @@ import * as catalog from "../services/catalog.service.js";
 
 const sendCart = (res, data, status = 200) => res.status(status).json({ success: true, cart: data });
 
-// Shops + catalog
+// Bina login (guest): user nahi to "site ki shop" (x-shop-id / DEFAULT_SHOP_ID) wala khaali actor
+const viewer = (req) => req.user || { id: null, shopId: req.shopId ? Number(req.shopId) || null : null };
+
+// Shops + catalog (guest bhi)
 export const shops = async (req, res) => res.json({ success: true, shops: await catalog.listShoppingShops() });
-export const catalogList = async (req, res) => res.json({ success: true, ...(await catalog.listCatalog(req.user, req.validated)) });
-export const catalogProduct = async (req, res) => res.json({ success: true, ...(await catalog.getCatalogProduct(req.user, req.params.productId, req.validated)) });
+export const catalogList = async (req, res) => res.json({ success: true, ...(await catalog.listCatalog(viewer(req), req.validated)) });
+export const catalogProduct = async (req, res) => res.json({ success: true, ...(await catalog.getCatalogProduct(viewer(req), req.params.productId, req.validated)) });
+export const storefront = async (req, res) => res.json({ success: true, ...(await catalog.storefront(viewer(req), req.validated)) });
+export const guestPreview = async (req, res) => sendCart(res, await cart.previewGuestCart(req.validated, viewer(req).shopId));
+export const merge = async (req, res) => {
+  const { cart: data, skipped } = await cart.mergeGuestCart(req.user, req.validated);
+  res.json({ success: true, cart: data, skipped });
+};
 
 // Cart
 export const get = async (req, res) => sendCart(res, await cart.getCart(req.user, req.validated));

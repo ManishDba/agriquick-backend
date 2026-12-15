@@ -9,6 +9,7 @@ import * as c from "../controllers/dashboard.controller.js";
 const router = Router();
 router.use(authenticate);
 router.get("/", validate(v.dataQuery, "query"), c.data);
+router.get("/setup", c.setup); // shop admin: "shuru kaise karein" steps
 router.get("/layout", c.layout);
 router.put("/layout", validate(v.layoutBody), c.saveLayout);
 router.delete("/layout", c.resetLayout);

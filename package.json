@@ -9,7 +9,11 @@
     "db:setup": "node src/scripts/db-setup.js",
     "db:seed-demo": "node src/scripts/seed-demo.js",
     "test": "node --test --test-concurrency=1 tests/*.test.js",
-    "db:backup": "node src/scripts/db-backup.js"
+    "db:backup": "node src/scripts/db-backup.js",
+    "db:reset": "node src/scripts/db-reset.js",
+    "db:seed-catalog": "node src/scripts/seed-catalog.js",
+    "db:seed-demo-data": "node src/scripts/seed-demo-data.js",
+    "db:seed-store": "node src/scripts/seed-store-data.js"
   },
   "keywords": [],
   "author": "",

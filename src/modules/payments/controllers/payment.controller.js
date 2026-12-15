@@ -3,7 +3,8 @@ import { receiptFor } from "../services/receiptPdf.service.js";
 
 const send = (res, payment, status = 200) => res.status(status).json({ success: true, payment });
 
-export const config = async (req, res) => res.json({ success: true, config: payments.getPaymentConfig() });
+// Checkout: ?shopId= (grahak ki chuni shop) warna user / site ki shop
+export const config = async (req, res) => res.json({ success: true, config: await payments.getPaymentConfig(req.query.shopId || req.user?.shopId || req.shopId) });
 export const list = async (req, res) => res.json({ success: true, ...(await payments.listPayments(req.user, req.validated)) });
 export const forOrder = async (req, res) => res.json({ success: true, ...(await payments.getOrderPayments(req.user, req.params.orderId)) });
 export const get = async (req, res) => send(res, await payments.getPayment(req.user, req.params.id));
@@ -36,3 +37,26 @@ export const receipt = async (req, res) => {
   });
   res.send(buffer);
 };
+
+// ---------- Super Admin: shop ke bhugtan ke tareeke ----------
+import * as shopPayments from "../services/shopPaymentSettings.service.js";
+import * as accountsService from "../services/paymentAccounts.service.js";
+const ownShop = (req) => accountsService.assertShopPaymentAccess(req.user, req.params.shopId, "payment.manage"); // shop admin: sirf apni
+export const shopSettings = async (req, res) => {
+  ownShop(req);
+  res.json({ success: true, ...(await shopPayments.getShopPaymentSettings(req.params.shopId)) });
+};
+export const saveShopSettings = async (req, res) => {
+  ownShop(req);
+  res.json({ success: true, ...(await shopPayments.saveShopPaymentSettings(req.user, req.params.shopId, req.validated)) });
+};
+export const testShopGateway = async (req, res) => {
+  ownShop(req);
+  res.json({ success: true, result: await shopPayments.testShopGateway(req.params.shopId, req.validated) });
+};
+
+// ---------- paisa lene ke khate ----------
+export const accounts = async (req, res) => res.json({ success: true, ...(await accountsService.listAccounts(req.user, req.validated)) });
+export const createAccount = async (req, res) => res.status(201).json({ success: true, account: await accountsService.createAccount(req.user, Number(req.params.shopId), req.validated) });
+export const updateAccount = async (req, res) => res.json({ success: true, account: await accountsService.updateAccount(req.user, req.params.id, req.validated) });
+export const removeAccount = async (req, res) => res.json({ success: true, ...(await accountsService.removeAccount(req.user, req.params.id)) });

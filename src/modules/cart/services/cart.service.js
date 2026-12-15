@@ -50,9 +50,8 @@ const toLine = (item, row, allowNegative) => {
   };
 };
 
-/** Poori cart (lines + totals). Orders module bhi isi se lega. */
-export const buildCart = async (userId, shopId, { transaction } = {}) => {
-  const items = await CartItem.findAll({ where: { userId, shopId }, order: [["createdAt", "ASC"], ["id", "ASC"]], transaction });
+/** Lines (DB ki cart ya guest ki browser cart) -> poori cart. Daam / stock / band ki jaanch ek hi jagah */
+const cartFromItems = async (items, shopId, transaction) => {
   const [rows, allowNegative] = await Promise.all([
     loadVariantRows(shopId, { variantIds: items.map((i) => i.variantId) }, transaction),
     allowsNegativeStock(shopId, transaction),
@@ -79,6 +78,40 @@ export const buildCart = async (userId, shopId, { transaction } = {}) => {
     },
     ready: lines.length > 0 && issues === 0, // checkout ho sakta hai
   };
+};
+
+/** Poori cart (lines + totals). Orders module bhi isi se lega. */
+export const buildCart = async (userId, shopId, { transaction } = {}) => {
+  const items = await CartItem.findAll({ where: { userId, shopId }, order: [["createdAt", "ASC"], ["id", "ASC"]], transaction });
+  return cartFromItems(items, shopId, transaction);
+};
+
+/**
+ * Guest (bina login) ki cart: browser mein rakhi lines ka hisaab (wahi niyam). Kuch save nahi hota.
+ * Line ka id = variantId (guest ke paas DB id nahi). shopId na ho to site ki shop (x-shop-id / default).
+ */
+export const previewGuestCart = async ({ shopId: rawShopId, items }, siteShopId) => {
+  const shopId = await resolveShoppingShop({ shopId: siteShopId }, rawShopId);
+  const lines = items.map((i) => ({ id: i.variantId, variantId: i.variantId, productId: null, quantity: i.quantity, addedPrice: null }));
+  return cartFromItems(lines, shopId);
+};
+
+/**
+ * Login ke baad guest cart account mein jodo (pehle se ho to maatra judti hai). Jo pack ab nahi milta / stock kam
+ * hai wo chhod do aur batao (skipped) - baaki jud jaata hai.
+ */
+export const mergeGuestCart = async (actor, { shopId: rawShopId, items }) => {
+  const shopId = await resolveShoppingShop(actor, rawShopId);
+  const skipped = [];
+  for (const item of items) {
+    try {
+      await addItem(actor, { shopId, variantId: item.variantId, quantity: item.quantity });
+    } catch (err) {
+      if (!err.code) throw err;
+      skipped.push({ variantId: item.variantId, code: err.code });
+    }
+  }
+  return { cart: await buildCart(actor.id, shopId), skipped };
 };
 
 // ---------- APIs ----------

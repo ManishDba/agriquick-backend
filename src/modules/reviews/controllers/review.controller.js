@@ -3,7 +3,7 @@ import * as s from "../services/review.service.js";
 const images = (req) => req.images?.images || [];
 
 export const summary = async (req, res) => res.json({ success: true, ...(await s.summaries(req.validated)) });
-export const productReviews = async (req, res) => res.json({ success: true, ...(await s.listProductReviews(req.user, req.params.productId, req.validated)) });
+export const productReviews = async (req, res) => res.json({ success: true, ...(await s.listProductReviews(req.user || { id: null }, req.params.productId, req.validated)) });
 export const eligible = async (req, res) => res.json({ success: true, ...(await s.eligiblePurchases(req.user, req.validated)) });
 export const mine = async (req, res) => res.json({ success: true, ...(await s.listMine(req.user, req.validated)) });
 export const create = async (req, res) => res.status(201).json({ success: true, review: await s.createReview(req.user, req.validated, images(req)) });

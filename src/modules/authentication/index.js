@@ -1,6 +1,8 @@
 import router from "./routes/auth.routes.js";
 import { authenticate } from "./middlewares/authenticate.js";
 import { authorize, authorizeAny } from "./middlewares/authorize.js";
+import { requireSuperAdmin } from "./middlewares/requireSuperAdmin.js";
+import { getEffectiveOtpConfig } from "./services/otpConfig.service.js";
 import {
   isPlatform,
   assertPlatform,
@@ -22,6 +24,8 @@ export {
   authenticate,
   authorize,
   authorizeAny,
+  requireSuperAdmin,
+  getEffectiveOtpConfig,
   isPlatform,
   assertPlatform,
   canSeeShared,

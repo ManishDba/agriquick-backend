@@ -3,7 +3,7 @@
 // List badli to seed script DB ko isi list jaisa kar deta hai (extra demo accounts hat jaate hain).
 
 export const DEMO_SHOPS = {
-  main: { slug: "agriquick", name: "AgriQuick" }, // db:setup wali default shop
+  main: { slug: "agriquick-demo", name: "AgriQuick Demo Shop (DEMO)" }, // demo data isi shop mein (npm run db:seed-demo-data)
 };
 
 export const DEMO_USERS = [

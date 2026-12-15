@@ -11,6 +11,11 @@ const ProductImage = sequelize.define(
     url: { type: DataTypes.STRING(500), allowNull: false },
     imageKey: { type: DataTypes.STRING(255) }, // storage mein file (hatane ke liye)
     sortOrder: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    // Tasveer kahan se aur kis license par (asli catalog: licensed ya saaf placeholder)
+    altText: { type: DataTypes.STRING(200) },
+    source: { type: DataTypes.STRING(500) },
+    license: { type: DataTypes.STRING(200) },
+    attribution: { type: DataTypes.STRING(300) },
   },
   { tableName: "product_images", underscored: true, indexes: [{ fields: ["product_id"] }] }
 );

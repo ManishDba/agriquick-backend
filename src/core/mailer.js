@@ -36,3 +36,24 @@ export const sendMail = ({ to, subject, text, html }) =>
 
 // SMTP login sahi hai ya nahi (email bheje bina)
 export const verifyMailer = () => getTransporter().verify();
+
+/**
+ * Alag SMTP (jaise kisi shop ka apna, DB mein encrypted): .env wala transporter nahi chhoota.
+ * { host, port, secure, user, password, fromEmail, fromName } -> { sendMail, verify }
+ */
+export const createMailer = ({ host, port, secure, user, password, fromEmail, fromName }) => {
+  const smtpPort = Number(port) || 465;
+  const transport = nodemailer.createTransport({
+    host,
+    port: smtpPort,
+    secure: typeof secure === "boolean" ? secure : smtpPort === 465,
+    auth: { user, pass: String(password || "").replace(/\s+/g, "") },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
+  });
+  return {
+    sendMail: ({ to, subject, text, html }) => transport.sendMail({ from: `"${fromName || "AgriQuick"}" <${fromEmail || user}>`, to, subject, text, html }),
+    verify: () => transport.verify(),
+  };
+};

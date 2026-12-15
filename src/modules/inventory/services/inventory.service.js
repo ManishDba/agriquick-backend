@@ -129,6 +129,9 @@ const baseSql = `
   LEFT JOIN inventory_settings st ON st.shop_id = :shopId
   WHERE (p.shop_id IS NULL OR p.shop_id = :shopId)`;
 
+// List / ginti mein global pack tabhi jab shop ne joda ho (apna daam rakha ya stock hai) - poora catalog har shop mein nahi
+const CARRIED_SQL = ` AND (p.shop_id = :shopId OR s.id IS NOT NULL OR EXISTS (SELECT 1 FROM variant_shop_prices sp WHERE sp.variant_id = v.id AND sp.shop_id = :shopId))`;
+
 const AVAILABLE = "(COALESCE(s.quantity, 0) - COALESCE(s.reserved, 0))";
 const MIN_LEVEL = "COALESCE(s.min_stock, st.default_min_stock, 0)";
 
@@ -186,8 +189,8 @@ export const listStock = async (actor, { shopId, search, categoryId, brandId, st
   if (stockStatus) where += ` AND ${STATUS_SQL[stockStatus]}`;
 
   const [rows, [{ count }]] = await Promise.all([
-    sequelize.query(`${selectSql} ${baseSql} ${where} ORDER BY ${SORT_SQL[sort]} LIMIT :limit OFFSET :offset`, { replacements, type: QueryTypes.SELECT }),
-    sequelize.query(`SELECT COUNT(*)::int AS count ${baseSql} ${where}`, { replacements, type: QueryTypes.SELECT }),
+    sequelize.query(`${selectSql} ${baseSql}${CARRIED_SQL} ${where} ORDER BY ${SORT_SQL[sort]} LIMIT :limit OFFSET :offset`, { replacements, type: QueryTypes.SELECT }),
+    sequelize.query(`SELECT COUNT(*)::int AS count ${baseSql}${CARRIED_SQL} ${where}`, { replacements, type: QueryTypes.SELECT }),
   ]);
   return {
     shopId: shop,
@@ -204,7 +207,7 @@ export const getSummary = async (actor, { shopId }) => {
             COUNT(*) FILTER (WHERE ${STATUS_SQL.out})::int AS "outOfStock",
             COUNT(*) FILTER (WHERE ${STATUS_SQL.low})::int AS "lowStock",
             COUNT(*) FILTER (WHERE COALESCE(s.reserved, 0) > 0)::int AS "withReserved"
-     ${baseSql} AND p.status = 'active' AND v.status = 'active'`,
+     ${baseSql}${CARRIED_SQL} AND p.status = 'active' AND v.status = 'active'`,
     { replacements: { shopId: shop }, type: QueryTypes.SELECT }
   );
   return { shopId: shop, ...row, settings: await loadSettings(shop) };

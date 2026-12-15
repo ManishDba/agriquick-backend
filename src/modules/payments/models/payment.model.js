@@ -27,6 +27,8 @@ const Payment = sequelize.define(
     status: { type: DataTypes.ENUM(...RECORD_STATUSES), allowNull: false, defaultValue: "PENDING" },
     transactionId: { type: DataTypes.STRING(100) }, // UPI ref / slip / UTR / gateway pay_ / rfnd_
     paymentDate: { type: DataTypes.DATEONLY, allowNull: false },
+    // Kis khate mein aaya (UPI ID / bank / cash counter) - null: online gateway / udhaar / purana record
+    accountId: { type: DataTypes.INTEGER },
     gateway: { type: DataTypes.STRING(20) }, // razorpay / mock (sirf ONLINE)
     gatewayOrderId: { type: DataTypes.STRING(100) },
     refundOfId: { type: DataTypes.INTEGER }, // refund kis payment ka

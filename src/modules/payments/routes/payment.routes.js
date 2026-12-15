@@ -14,6 +14,18 @@ router.post("/webhook/:gateway", payments.webhook);
 
 router.use(authenticate);
 router.get("/config", payments.config);
+
+// Shop ke bhugtan ke tareeke + apna gateway (secret encrypted, jawab mein nahi):
+//   Super Admin koi bhi shop; shop staff (payment.manage) sirf apni - service jaanchti hai
+router.get("/shops/:shopId/settings", authorize("payment.manage"), validateId("shopId"), payments.shopSettings);
+router.put("/shops/:shopId/settings", authorize("payment.manage"), validateId("shopId"), validate(v.shopPaymentSettingsValidator), payments.saveShopSettings);
+router.post("/shops/:shopId/settings/test-gateway", authorize("payment.manage"), validateId("shopId"), validate(v.shopGatewayTestValidator), payments.testShopGateway);
+
+// Paisa lene ke khate (UPI / bank / cash counter) + account-wise hisaab
+router.get("/accounts", authorize("payment.view"), validate(v.accountsQuery, "query"), payments.accounts);
+router.post("/shops/:shopId/accounts", authorize("payment.manage"), validateId("shopId"), validate(v.accountCreateValidator), payments.createAccount);
+router.patch("/accounts/:id", authorize("payment.manage"), validateId(), validate(v.accountUpdateValidator), payments.updateAccount);
+router.delete("/accounts/:id", authorize("payment.manage"), validateId(), payments.removeAccount);
 router.get("/", authorize("payment.view"), validate(v.listQuery, "query"), payments.list);
 router.get("/order/:orderId", authorize("payment.view"), validateId("orderId"), payments.forOrder);
 router.post("/", authorize("payment.manage"), validate(v.recordValidator), payments.record);

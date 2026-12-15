@@ -1,18 +1,23 @@
 import { Router } from "express";
 import validate, { validateId } from "../../../middlewares/validate.js";
 import { authenticate, authorize } from "../../authentication/index.js";
+import { optionalAuthenticate } from "../../authentication/middlewares/authenticate.js";
 import * as v from "../validations/cart.validation.js";
 import * as cart from "../controllers/cart.controller.js";
 
-// /api/cart  (sab par login + cart.manage; har user sirf apni cart/wishlist)
-// Shop: ?shopId= / body.shopId (koi bhi chalu shop); na de to user ki apni shop.
+// /api/cart. Shop: ?shopId= / body.shopId (koi bhi chalu shop); na de to user ki apni shop (guest: site ki shop).
 const router = Router();
-router.use(authenticate, authorize("cart.manage"));
 
-// Khareedne ke liye shops + shop ka maal (daam, stock, cart/wishlist nishaan)
+// ---- Bina login bhi (guest dekh sake, cart browser mein): shops, catalog, product page, guest cart ka hisaab ----
 router.get("/shops", cart.shops);
-router.get("/catalog", validate(v.catalogQueryValidator, "query"), cart.catalogList);
-router.get("/catalog/:productId", validateId("productId"), validate(v.shopQueryValidator, "query"), cart.catalogProduct); // product page
+router.get("/storefront", optionalAuthenticate, validate(v.shopQueryValidator, "query"), cart.storefront); // home page
+router.get("/catalog", optionalAuthenticate, validate(v.catalogQueryValidator, "query"), cart.catalogList);
+router.get("/catalog/:productId", optionalAuthenticate, validateId("productId"), validate(v.shopQueryValidator, "query"), cart.catalogProduct); // product page
+router.post("/guest/preview", validate(v.guestCartValidator), cart.guestPreview);
+
+// ---- Baaki: login + cart.manage (har user sirf apni cart / wishlist) ----
+router.use(authenticate, authorize("cart.manage"));
+router.post("/merge", validate(v.guestCartValidator), cart.merge); // login ke baad guest cart account mein
 
 // Wishlist (product)
 router.get("/wishlist", validate(v.shopQueryValidator, "query"), cart.wishlistGet);

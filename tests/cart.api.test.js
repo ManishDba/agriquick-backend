@@ -264,3 +264,37 @@ test("wishlist: jodna (dobara bhi theek), card par haalat, catalog nishaan, hata
   assert.equal((await c.del(`/cart/wishlist/${ids.zincP}`)).status, 200);
   assert.deepEqual((await c.get("/cart/wishlist")).data.products.map((p) => p.id), [ids.dapP]);
 });
+
+// ---------- Guest (bina login): dekhna + browser cart ka hisaab; login ke baad account mein jodna ----------
+test("guest: bina login catalog + product page (cart nishaan nahi); guest cart ka hisaab (save nahi)", async () => {
+  let res = await api(`/cart/catalog?shopId=${shopA.id}&search=Test%20Cart&limit=48`);
+  assert.equal(res.status, 200, JSON.stringify(res.data));
+  const dapCard = res.data.products.find((p) => p.id === ids.dapP);
+  assert.ok(dapCard);
+  assert.ok(dapCard.variants.every((v) => v.cartQuantity === 0));
+  assert.equal((await api(`/cart/catalog/${ids.dapP}?shopId=${shopA.id}`)).status, 200);
+  assert.equal((await api("/cart/shops")).status, 200);
+  // Product page ke saath public: rating ka saar, chhape reviews, chalu offers (likhna / eligible login se hi)
+  assert.equal((await api(`/reviews/summary?productIds=${ids.dapP}`)).status, 200);
+  assert.equal((await api(`/reviews/products/${ids.dapP}`)).status, 200);
+  assert.equal((await api(`/offers/active?shopId=${shopA.id}`)).status, 200);
+  assert.equal((await api("/reviews/eligible")).status, 401);
+
+  res = await api("/cart/guest/preview", { method: "POST", body: { shopId: shopA.id, items: [{ variantId: ids.dap, quantity: 2 }, { variantId: ids.bOnly, quantity: 1 }] } });
+  assert.equal(res.status, 200, JSON.stringify(res.data));
+  const lines = res.data.cart.items;
+  assert.deepEqual(lines.map((l) => [l.variantId, l.issue]), [[ids.dap, null], [ids.bOnly, "unavailable"]]); // doosri shop ka pack nahi
+  assert.equal(lines[0].id, ids.dap); // guest line ka id = variant
+  assert.equal(res.data.cart.ready, false);
+  assert.equal((await api("/cart/guest/preview", { method: "POST", body: { shopId: shopA.id, items: [{ variantId: "x" }] } })).data.errors["items.0.variantId"], "VARIANT_INVALID");
+  assert.equal((await api("/cart/merge", { method: "POST", body: { shopId: shopA.id, items: [] } })).status, 401);
+});
+
+test("login ke baad guest cart account mein judti hai (pehle wali maatra + nayi); na milne wala pack chhut jaata hai", async () => {
+  const guest = as((await login(`guestbuyer${DOMAIN}`)).cookie);
+  await guest.post("/cart/items", { shopId: shopA.id, variantId: ids.dap, quantity: 1 });
+  const res = await guest.post("/cart/merge", { shopId: shopA.id, items: [{ variantId: ids.dap, quantity: 2 }, { variantId: ids.bOnly, quantity: 1 }] });
+  assert.equal(res.status, 200, JSON.stringify(res.data));
+  assert.deepEqual(res.data.cart.items.map((l) => [l.variantId, l.quantity]), [[ids.dap, 3]]);
+  assert.deepEqual(res.data.skipped.map((s) => [s.variantId, s.code]), [[ids.bOnly, "VARIANT_NOT_FOUND"]]);
+});

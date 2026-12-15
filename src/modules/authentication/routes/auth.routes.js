@@ -1,7 +1,8 @@
 import { Router } from "express";
-import validate from "../../../middlewares/validate.js";
+import validate, { validateId } from "../../../middlewares/validate.js";
 import { authenticate, optionalAuthenticate } from "../middlewares/authenticate.js";
-import { otpRequestLimiter, otpVerifyLimiter } from "../middlewares/rateLimits.js";
+import { requireSuperAdmin } from "../middlewares/requireSuperAdmin.js";
+import { otpRequestLimiter, otpVerifyLimiter, otpTestLimiter } from "../middlewares/rateLimits.js";
 import * as v from "../validations/auth.validation.js";
 import * as auth from "../controllers/auth.controller.js";
 import { authConfig } from "../config/auth.config.js";
@@ -20,9 +21,16 @@ router.post("/logout-all", authenticate, auth.logoutAll);
 router.patch("/me/preferences", authenticate, validate(v.preferencesValidator), auth.updatePreferences);
 router.patch("/me/profile", authenticate, validate(v.profileValidator), auth.updateProfile);
 
+// ---- OTP settings: sirf SUPER_ADMIN (global + shop-wise; credentials encrypted, jawab mein kabhi nahi) ----
+router.get("/otp-settings", ...requireSuperAdmin, validate(v.otpSettingsQuery, "query"), auth.otpSettings);
+router.put("/otp-settings", ...requireSuperAdmin, validate(v.otpSettingsValidator), auth.saveOtpSettingsHandler);
+router.delete("/otp-settings/shops/:shopId", ...requireSuperAdmin, validateId("shopId"), auth.resetShopOtp);
+router.post("/otp-settings/test-connection", ...requireSuperAdmin, otpTestLimiter, validate(v.otpTestConnectionValidator), auth.testOtpConnectionHandler);
+router.post("/otp-settings/test-otp", ...requireSuperAdmin, otpTestLimiter, validate(v.otpTestSendValidator), auth.sendTestOtpHandler);
+
 // ---- SIRF development: demo accounts bina OTP (production mein ye routes bante hi nahi) ----
 if (authConfig.devLogin.enabled) {
-  console.warn(`[auth] DEV LOGIN chalu hai: ${authConfig.devLogin.domain} accounts bina OTP khulenge (production mein band)`);
+  console.warn(`[auth] DEV LOGIN chalu hai: ${authConfig.devLogin.domain} accounts + localhost se saare accounts bina OTP (production mein band)`);
   router.get("/dev/accounts", auth.listDemoAccounts);
   router.post("/dev/login", auth.devLogin);
 }

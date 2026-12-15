@@ -47,13 +47,42 @@ export const catalogQueryValidator = (data) => {
   const shopId = readShopId(data, errors);
   const search = str(data.search);
   if (search.length > 100) errors.search = "SEARCH_TOO_LONG";
-  const categoryId = optionalId(data.categoryId);
-  if (categoryId !== null && !isId(categoryId)) errors.categoryId = "CATEGORY_INVALID";
-  const brandId = optionalId(data.brandId);
-  if (brandId !== null && !isId(brandId)) errors.brandId = "BRAND_INVALID";
+  // Ek ya kai (filters ke checkbox): categoryId=3 ya categoryId=3,5
+  const idList = (raw, field, code) => {
+    const parts = str(raw === undefined || raw === null ? "" : String(raw)).split(",").map((x) => x.trim()).filter(Boolean);
+    const ids = parts.map(Number);
+    if (ids.some((n) => !isId(n)) || ids.length > 20) errors[field] = code;
+    return [...new Set(ids.filter(isId))];
+  };
+  const categoryIds = idList(data.categoryId, "categoryId", "CATEGORY_INVALID");
+  const brandIds = idList(data.brandId, "brandId", "BRAND_INVALID");
   const sort = str(data.sort) || "name_asc";
   if (!CATALOG_SORTS.includes(sort)) errors.sort = "SORT_INVALID";
   const inStock = data.inStock === "true" || data.inStock === true;
   const { page, limit } = pageParams(data, { defaultLimit: 12, maxLimit: 48 });
-  return { value: { shopId, search: search || null, categoryId, brandId, sort, inStock, page, limit }, errors };
+  return { value: { shopId, search: search || null, categoryIds, brandIds, sort, inStock, page, limit }, errors };
+};
+
+/** Guest cart (browser se): { shopId?, items: [{ variantId, quantity }] } - preview aur login ke baad merge */
+export const guestCartValidator = (data) => {
+  const errors = {};
+  const shopId = readShopId(data, errors);
+  const raw = Array.isArray(data.items) ? data.items : null;
+  if (!raw) errors.items = "ITEMS_INVALID";
+  else if (raw.length > LIMITS.items) errors.items = "CART_FULL";
+  const seen = new Set();
+  const items = [];
+  for (const [i, it] of (raw || []).entries()) {
+    const variantId = optionalId(it?.variantId);
+    if (!isId(variantId)) {
+      errors[`items.${i}.variantId`] = "VARIANT_INVALID";
+      continue;
+    }
+    const itemErrors = {};
+    const quantity = readQuantity(it?.quantity, itemErrors, 1);
+    if (itemErrors.quantity) errors[`items.${i}.quantity`] = itemErrors.quantity;
+    if (!seen.has(variantId)) items.push({ variantId, quantity });
+    seen.add(variantId);
+  }
+  return { value: { shopId, items }, errors };
 };

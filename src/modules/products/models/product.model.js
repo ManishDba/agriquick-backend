@@ -22,10 +22,17 @@ const Product = sequelize.define(
     brandId: { type: DataTypes.INTEGER, allowNull: true },
     supplierId: { type: DataTypes.INTEGER, allowNull: true }, // sirf shop product (supplier shop ka hota hai)
     unit: { type: DataTypes.ENUM(...UNITS), allowNull: false, defaultValue: "kg" },
-    gstRate: { type: DataTypes.DECIMAL(5, 2), allowNull: false, defaultValue: 0 }, // %
+    // % ; null = abhi tay nahi (asli catalog mein GST anuman se nahi bharte) -> tay hone tak bikta nahi
+    gstRate: { type: DataTypes.DECIMAL(5, 2), allowNull: true, defaultValue: 0 },
     taxInclusive: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true }, // bikri daam mein GST shamil
     status: { type: DataTypes.ENUM(...PRODUCT_STATUSES), allowNull: false, defaultValue: "active" },
     createdBy: { type: DataTypes.INTEGER },
+    // Asli catalog ki jaankari (manufacturer ke public page se; source ke bina koi spec nahi)
+    manufacturer: { type: DataTypes.STRING(150) },
+    specifications: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] }, // [{ label, value }]
+    sourceUrl: { type: DataTypes.STRING(500) },
+    // Seed script ki pakki pehchaan (dobara chalane par duplicate nahi); haath se bane product mein null
+    catalogKey: { type: DataTypes.STRING(80), unique: true },
   },
   {
     tableName: "products",

@@ -1,5 +1,5 @@
 // Email: app ka wahi mailer (core/mailer.js, .env EMAIL / EMAIL_PASSWORD). Text + saaf HTML (AgriQuick ke rang).
-import { sendMail } from "../../../core/mailer.js";
+import { sendMail, verifyMailer } from "../../../core/mailer.js";
 
 const GREEN = "#176B3A"; // design system (email clients CSS variables nahi samajhte)
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -27,5 +27,10 @@ export default {
     const text = link ? `${message}\n\n${link}` : message;
     const info = await sendMail({ to, subject, text, html: emailHtml({ message, highlight, link }) });
     return { status: "SENT", providerMessageId: info?.messageId || null };
+  },
+  /** .env ka SMTP login sahi? (email bheje bina) */
+  test: async () => {
+    await verifyMailer();
+    return { ok: true };
   },
 };

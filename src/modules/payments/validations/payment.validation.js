@@ -54,7 +54,9 @@ export const recordValidator = (data) => {
     if (!paymentDate || paymentDate > today()) errors.paymentDate = "DATE_INVALID";
   }
   const note = readText(data.note, "note", LIMITS.note, errors);
-  return { value: { orderId, method, amount, transactionId, paymentDate, note, requestId: readRequestId(data.requestId, errors) }, errors };
+  const accountId = optionalId(data.accountId);
+  if (accountId !== null && !isId(accountId)) errors.accountId = "ACCOUNT_INVALID";
+  return { value: { orderId, method, amount, transactionId, paymentDate, note, accountId, requestId: readRequestId(data.requestId, errors) }, errors };
 };
 
 /** POST /payments/:id/refund: { amount, reason?, requestId? } */
@@ -122,5 +124,94 @@ export const listQuery = (data) => {
   const shopId = optionalId(data.shopId);
   if (shopId !== null && !isId(shopId)) errors.shopId = "SHOP_INVALID";
   const { page, limit } = pageParams(data);
-  return { value: { search: search || null, type, method, status, from, to, shopId, page, limit }, errors };
+  const accountId = optionalId(data.accountId);
+  if (accountId !== null && !isId(accountId)) errors.accountId = "ACCOUNT_INVALID";
+  return { value: { accountId, search: search || null, type, method, status, from, to, shopId, page, limit }, errors };
+};
+
+// ---------- Super Admin: shop ke bhugtan ke tareeke ----------
+const UPI_RE = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/;
+const bool = (v, fallback) => (typeof v === "boolean" ? v : fallback);
+
+/** PUT /payments/shops/:shopId/settings */
+export const shopPaymentSettingsValidator = (data) => {
+  const errors = {};
+  const checkoutCod = bool(data.checkoutCod, true);
+  const checkoutOnline = bool(data.checkoutOnline, true);
+  if (!checkoutCod && !checkoutOnline) errors.checkoutCod = "CHECKOUT_METHOD_REQUIRED";
+  const counterMethods = Array.isArray(data.counterMethods) ? [...new Set(data.counterMethods.map((m) => str(m).toUpperCase()))] : null;
+  if (!counterMethods || !counterMethods.length) errors.counterMethods = "COUNTER_METHOD_REQUIRED";
+  else if (counterMethods.some((m) => !MANUAL_METHODS.includes(m))) errors.counterMethods = "PAYMENT_METHOD_INVALID";
+  const upiId = str(data.upiId) || null;
+  if (upiId && !UPI_RE.test(upiId)) errors.upiId = "UPI_ID_INVALID";
+  const upiName = str(data.upiName) || null;
+  if (upiName && upiName.length > 100) errors.upiName = "FIELD_INVALID";
+  const g = data.gateway && typeof data.gateway === "object" ? data.gateway : {};
+  const provider = str(g.provider) || "inherit";
+  if (!["inherit", "razorpay", "off"].includes(provider)) errors["gateway.provider"] = "PROVIDER_INVALID";
+  const gateway = { provider, keyId: str(g.keyId) || null, keySecret: str(g.keySecret) || null, webhookSecret: str(g.webhookSecret) || null };
+  return { value: { checkoutCod, checkoutOnline, counterMethods: counterMethods || [], upiId, upiName, gateway }, errors };
+};
+
+/** POST /payments/shops/:shopId/settings/test-gateway: { provider?, keyId?, keySecret?, webhookSecret? } */
+export const shopGatewayTestValidator = (data) => {
+  const errors = {};
+  const provider = str(data.provider) || null;
+  if (provider && !["inherit", "razorpay", "off"].includes(provider)) errors.provider = "PROVIDER_INVALID";
+  return { value: { provider, keyId: str(data.keyId) || null, keySecret: str(data.keySecret) || null, webhookSecret: str(data.webhookSecret) || null }, errors };
+};
+
+// ---------- payment accounts (UPI / bank / cash counter) ----------
+const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+const readAccount = (data, { partial }) => {
+  const errors = {};
+  const value = {};
+  const has = (f) => !partial || data[f] !== undefined;
+  if (!partial) {
+    value.type = str(data.type).toUpperCase();
+    if (!["UPI", "BANK", "CASH"].includes(value.type)) errors.type = "ACCOUNT_TYPE_INVALID";
+  }
+  if (has("label")) {
+    value.label = str(data.label);
+    if (!value.label || value.label.length > 80) errors.label = "LABEL_INVALID";
+  }
+  if (has("upiId")) {
+    value.upiId = str(data.upiId) || null;
+    if (value.upiId && !UPI_RE.test(value.upiId)) errors.upiId = "UPI_ID_INVALID";
+  }
+  if (has("holderName")) {
+    value.holderName = str(data.holderName) || null;
+    if (value.holderName && value.holderName.length > 100) errors.holderName = "FIELD_INVALID";
+  }
+  if (has("bankName")) {
+    value.bankName = str(data.bankName) || null;
+    if (value.bankName && value.bankName.length > 100) errors.bankName = "FIELD_INVALID";
+  }
+  if (has("accountNumber")) {
+    value.accountNumber = str(data.accountNumber).replace(/\s+/g, "") || null;
+    if (value.accountNumber && !/^\d{6,20}$/.test(value.accountNumber)) errors.accountNumber = "ACCOUNT_NUMBER_INVALID";
+  }
+  if (has("ifsc")) {
+    value.ifsc = str(data.ifsc).toUpperCase() || null;
+    if (value.ifsc && !IFSC_RE.test(value.ifsc)) errors.ifsc = "IFSC_INVALID";
+  }
+  if (data.isDefault !== undefined) value.isDefault = data.isDefault === true;
+  if (partial && data.status !== undefined) {
+    value.status = data.status;
+    if (!["active", "inactive"].includes(value.status)) errors.status = "STATUS_INVALID";
+  }
+  if (partial && !Object.keys(value).length) errors.body = "UPDATE_EMPTY";
+  return { value, errors };
+};
+export const accountCreateValidator = (data) => readAccount(data, { partial: false });
+export const accountUpdateValidator = (data) => readAccount(data, { partial: true });
+export const accountsQuery = (data) => {
+  const errors = {};
+  const shopId = optionalId(data.shopId);
+  if (shopId !== null && !isId(shopId)) errors.shopId = "SHOP_INVALID";
+  const from = data.from ? parseDate(data.from) : null;
+  if (data.from && !from) errors.from = "DATE_INVALID";
+  const to = data.to ? parseDate(data.to) : null;
+  if (data.to && !to) errors.to = "DATE_INVALID";
+  return { value: { shopId, from, to }, errors };
 };
