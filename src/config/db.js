@@ -10,6 +10,10 @@ const sequelize = new Sequelize(
     port: process.env.DB_PORT,
     dialect: process.env.DB_DIALECT,
     logging: false,
+    // Supabase / managed Postgres: DB_SSL=true (connection encrypted rehta hai)
+    ...(process.env.DB_SSL === "true" && {
+      dialectOptions: { ssl: { require: true, rejectUnauthorized: false } },
+    }),
   }
 );
 

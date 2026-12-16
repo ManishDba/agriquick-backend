@@ -13,7 +13,8 @@
     "db:reset": "node src/scripts/db-reset.js",
     "db:seed-catalog": "node src/scripts/seed-catalog.js",
     "db:seed-demo-data": "node src/scripts/seed-demo-data.js",
-    "db:seed-store": "node src/scripts/seed-store-data.js"
+    "db:seed-store": "node src/scripts/seed-store-data.js",
+    "db:setup:prod": "node --env-file=.env.production.local src/scripts/db-setup.js"
   },
   "keywords": [],
   "author": "",

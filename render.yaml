@@ -1,0 +1,51 @@
+# Render Blueprint: AgriQuick backend (Express). Database Supabase par hai.
+# Secrets yahan kabhi mat likho: Render dashboard mein "sync: false" wali values bharo.
+services:
+  - type: web
+    name: agriquick-backend
+    runtime: node
+    region: singapore
+    plan: free
+    branch: dev/ms_01
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Do proxy: Vercel (/api rewrite) + Render -> asli user IP (rate limit)
+      - key: TRUST_PROXY
+        value: "2"
+      - key: HSTS
+        value: "true"
+      - key: DB_DIALECT
+        value: postgres
+      - key: DB_SSL
+        value: "true"
+      - key: DEV_LOGIN
+        value: "false"
+      - key: OTP_DEV_CONSOLE
+        value: "false"
+      - key: STORAGE_DRIVER
+        value: cloudinary
+      - key: PAYMENT_GATEWAY
+        value: "off"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: OTP_SECRET
+        generateValue: true
+      - key: CONFIG_ENCRYPTION_KEY
+        generateValue: true
+      - { key: CLIENT_URL, sync: false }
+      - { key: PUBLIC_URL, sync: false }
+      - { key: DB_HOST, sync: false }
+      - { key: DB_PORT, sync: false }
+      - { key: DB_NAME, sync: false }
+      - { key: DB_USER, sync: false }
+      - { key: DB_PASSWORD, sync: false }
+      - { key: SUPER_ADMIN_EMAIL, sync: false }
+      - { key: EMAIL, sync: false }
+      - { key: EMAIL_PASSWORD, sync: false }
+      - { key: CLOUDINARY_CLOUD_NAME, sync: false }
+      - { key: CLOUDINARY_API_KEY, sync: false }
+      - { key: CLOUDINARY_API_SECRET, sync: false }

@@ -3,3 +3,6 @@ node_modules/
 uploads/
 private-uploads/
 backups/
+# Saari env files (secrets) - sirf *.example commit hote hain
+.env.*
+!.env*.example
