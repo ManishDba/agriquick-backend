@@ -43,6 +43,7 @@ export const removeDrop = async (req, res) => res.json({ success: true, tracking
 export const confirm = async (req, res) => res.status(201).json({ success: true, proof: await proof.confirmDelivery(req.user, req.params.id, req.validated, req.images) });
 export const getProof = async (req, res) => res.json({ success: true, proof: await proof.getProof(req.user, req.params.orderId) });
 export const regenerateOtp = async (req, res) => res.json({ success: true, ...(await proof.regenerateOtp(req.user, req.params.orderId)) });
+export const resendOtp = async (req, res) => res.json({ success: true, ...(await proof.resendOtpToCustomer(req.user, req.params.id)) });
 /** Proof ki photo / signature: sirf pahunch jaanch ke baad, cache nahi, browser type na badle */
 export const proofFile = async (req, res) => {
   const file = await proof.readProofFile(req.user, req.params.orderId, req.params.fileId);

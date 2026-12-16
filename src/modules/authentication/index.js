@@ -3,6 +3,7 @@ import { authenticate } from "./middlewares/authenticate.js";
 import { authorize, authorizeAny } from "./middlewares/authorize.js";
 import { requireSuperAdmin } from "./middlewares/requireSuperAdmin.js";
 import { getEffectiveOtpConfig } from "./services/otpConfig.service.js";
+import { sendCodeToUser } from "./services/codeSender.service.js";
 import {
   isPlatform,
   assertPlatform,
@@ -26,6 +27,7 @@ export {
   authorizeAny,
   requireSuperAdmin,
   getEffectiveOtpConfig,
+  sendCodeToUser,
   isPlatform,
   assertPlatform,
   canSeeShared,

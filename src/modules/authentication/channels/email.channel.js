@@ -10,8 +10,8 @@ import { sendOtpMessage } from "../../notifications/services/dispatch.service.js
 
 /** Teeno channels ka common bhejna (channel = EMAIL | SMS | WHATSAPP) */
 export const sendVia = (channel) =>
-  async function send({ to, code, expiresInSeconds, language = "en", userId = null, shopId = null, provider }) {
-    await sendOtpMessage({ channel, to, code, minutes: Math.round(expiresInSeconds / 60), language, userId, shopId, provider });
+  async function send({ to, code, expiresInSeconds, language = "en", userId = null, shopId = null, provider, event, vars }) {
+    await sendOtpMessage({ channel, to, code, minutes: Math.round((expiresInSeconds || 0) / 60), language, userId, shopId, provider, event, vars });
   };
 
 export default {

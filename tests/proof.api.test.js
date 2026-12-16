@@ -12,6 +12,7 @@ import { StockItem } from "../src/modules/inventory/models/index.js";
 import { OrderAssignment, DeliveryProof, DeliveryProofFile } from "../src/modules/delivery/models/index.js";
 import { Order } from "../src/modules/orders/models/index.js";
 import { Notification } from "../src/modules/notifications/index.js";
+import { NotificationDelivery } from "../src/modules/notifications/models/index.js";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
@@ -60,11 +61,20 @@ const file = async (orderId, fileId, who) => {
   const res = await fetch(`${srv.base}/delivery/orders/${orderId}/proof/files/${fileId}`, { headers: { cookie: who.cookie } });
   return { status: res.status, type: res.headers.get("content-type"), cache: res.headers.get("cache-control"), body: Buffer.from(await res.arrayBuffer()) };
 };
+/** Delivery OTP ke bheje gaye sandesh (transaction ke baad jaate hain: thoda ruko) */
+const otpMessages = async (count) => {
+  for (let i = 0; i < 40; i += 1) {
+    const rows = await NotificationDelivery.findAll({ where: { userId: ids.cust, event: "delivery.otp" }, order: [["id", "ASC"]] });
+    if (rows.length >= count) return rows;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return NotificationDelivery.findAll({ where: { userId: ids.cust, event: "delivery.otp" } });
+};
 const wrongOf = (otp) => String((Number(otp) + 1) % 10 ** otp.length).padStart(otp.length, "0");
 
 before(async () => {
   await cleanup();
-  srv = await startServer(5076, { STORAGE_DRIVER: "local" });
+  srv = await startServer(5076, { STORAGE_DRIVER: "local", NOTIFY_OTP_EMAIL_PROVIDER: "console", NOTIFY_CONSOLE_QUIET: "true" }); // delivery OTP: asli email nahi
   ({ api, login } = srv);
   shopA = await Shop.create({ name: "Test Shop Prf A", slug: "test-shop-prf-a" });
   shopB = await Shop.create({ name: "Test Shop Prf B", slug: "test-shop-prf-b" });
@@ -113,6 +123,29 @@ test("OTP: uthate hi banta hai; sirf customer ko dikhta hai; DB / suchna mein pl
   assert.equal((await Order.findByPk(ids.o1)).status, "OUT_FOR_DELIVERY");
 });
 
+test("OTP customer tak: uthate hi SMS / email (itihaas mein code nahi); partner 'dobara bhejo' - wahi code, partner ko nahi, 30 sec", async () => {
+  const [sent] = await otpMessages(1);
+  assert.ok(sent, "delivery OTP was not sent to the customer");
+  assert.deepEqual([sent.status, sent.sensitive, sent.body, sent.category], ["SENT", true, null, "delivery"]);
+  assert.ok(!JSON.stringify(sent.toJSON()).includes(ids.otp1));
+  assert.ok((await OrderAssignment.findByPk(ids.a1)).otpSentAt);
+
+  let res = await u.p1.post(`/delivery/me/assignments/${ids.a1}/send-otp`);
+  assert.equal(res.data.code, "DELIVERY_OTP_TOO_SOON");
+  await OrderAssignment.update({ otpGeneratedAt: new Date(Date.now() - 60_000), otpSentAt: new Date(Date.now() - 60_000) }, { where: { id: ids.a1 } });
+  assert.equal((await u.p2.post(`/delivery/me/assignments/${ids.a1}/send-otp`)).status, 404);
+  assert.equal((await u.c.post(`/delivery/me/assignments/${ids.a1}/send-otp`)).status, 403);
+  res = await u.p1.post(`/delivery/me/assignments/${ids.a1}/send-otp`);
+  assert.equal(res.status, 200, JSON.stringify(res.data));
+  assert.equal(res.data.sent, true);
+  assert.ok(["email", "sms", "whatsapp"].includes(res.data.via));
+  assert.ok(!JSON.stringify(res.data).includes(ids.otp1)); // partner ko code kabhi nahi
+  assert.equal((await otpMessages(2)).length, 2);
+  assert.equal((await otpOf(ids.o1)).code, ids.otp1); // wahi OTP, naya nahi
+  assert.equal((await u.p1.post(`/delivery/me/assignments/${ids.a1}/send-otp`)).data.code, "DELIVERY_OTP_TOO_SOON");
+  await OrderAssignment.update({ otpGeneratedAt: new Date() }, { where: { id: ids.a1 } }); // agle test ka "30 sec" niyam
+});
+
 test("jaanch: OTP / receiver / rishta / phone / files (type, ginti); pahunch (customer, doosra partner)", async () => {
   const ok = { otp: ids.otp1, receiverName: "Ramesh Patil", receiverRelation: "SELF" };
   assert.equal((await confirm(ids.a1, { ...ok, otp: "" })).data.errors.otp, "OTP_REQUIRED");
@@ -138,6 +171,7 @@ test("galat OTP: ginti, 5 baad band (sahi bhi nahi); naya OTP: customer (code) /
   assert.deepEqual([res.status, res.data.code], [429, "DELIVERY_OTP_LOCKED"]);
   assert.equal((await otpOf(ids.o1)).locked, true);
   assert.equal((await Order.findByPk(ids.o1)).status, "OUT_FOR_DELIVERY");
+  assert.equal((await u.p1.post(`/delivery/me/assignments/${ids.a1}/send-otp`)).data.code, "DELIVERY_OTP_LOCKED"); // band OTP partner nahi khol sakta
 
   assert.equal((await u.c.post(`/delivery/orders/${ids.o1}/delivery-otp`)).data.code, "DELIVERY_OTP_TOO_SOON");
   await OrderAssignment.update({ otpGeneratedAt: new Date(Date.now() - 60_000) }, { where: { id: ids.a1 } });

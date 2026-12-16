@@ -31,7 +31,11 @@ export const clearShopPrice = async (req, res) => {
 };
 
 export const addImage = async (req, res) => {
-  res.json({ success: true, product: await products.addImage(req.user, req.params.id, req.image) });
+  res.json({ success: true, product: await products.addImage(req.user, req.params.id, req.image, req.validated) });
+};
+
+export const updateImageMeta = async (req, res) => {
+  res.json({ success: true, product: await products.updateImageMeta(req.user, req.params.id, Number(req.params.imageId), req.validated) });
 };
 
 export const removeImage = async (req, res) => {

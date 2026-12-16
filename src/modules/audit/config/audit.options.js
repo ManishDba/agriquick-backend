@@ -36,7 +36,7 @@ export const AUDITED_MODELS = {
   KhataEntry: { module: "khata" },
   ReminderSetting: { module: "collections" },
   DeliveryPartner: { module: "delivery", ignore: ["availabilityChangedAt", "locationConsentAt"] },
-  OrderAssignment: { module: "delivery", ignore: ["otpAttempts", "otpGeneratedAt", "deliveryStatusAt"] },
+  OrderAssignment: { module: "delivery", ignore: ["otpAttempts", "otpGeneratedAt", "otpSentAt", "deliveryStatusAt"] },
   DeliveryProof: { module: "delivery" },
   ProductReview: { module: "reviews" },
   NotificationTemplate: { module: "notifications" },

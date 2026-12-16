@@ -2,11 +2,13 @@ import crypto from "node:crypto";
 import { authConfig } from "../../authentication/config/auth.config.js";
 import sequelize from "../../../config/db.js";
 import { OrderAssignment } from "../models/index.js";
+import { User, sendCodeToUser } from "../../authentication/index.js";
 import { otpLength, otpMaxAttempts, deliveryProofRequired, ON_THE_WAY } from "../config/delivery.options.js";
 
 // Delivery OTP: customer app mein dekhta hai aur saaman milne par partner ko batata hai.
 // Customer ko baar-baar dikhana hai, isliye hash nahi: AES-256-GCM se encrypted (key OTP_SECRET se nikli),
 // assignment id "AAD" mein -> ek row ka cipher doosri row mein kaam nahi karta. Plain OTP kabhi DB / log / suchna mein nahi.
+// Customer tak: app (tracking page) + SMS / WhatsApp / email (OTP settings wale providers, "sensitive" itihaas: code save nahi).
 
 const key = () => crypto.createHash("sha256").update(`agriquick:delivery-otp:${authConfig.otp.secret}`).digest();
 
@@ -62,4 +64,35 @@ export const customerOtp = async (assignment) => {
   }
   const code = revealOtp(assignment);
   return code && { code, locked: assignment.otpAttempts >= otpMaxAttempts(), generatedAt: assignment.otpGeneratedAt };
+};
+
+/**
+ * OTP customer ko bhejo: order ka mobile (SMS / WhatsApp), warna account ka email. Partner ko code kabhi nahi.
+ * -> { via, destination } ya null (koi raasta nahi chala)
+ */
+export const deliverOtpToCustomer = async ({ order, assignment, code }) => {
+  const customer = order.customerId ? await User.findByPk(order.customerId, { attributes: ["id", "email", "phone", "language"] }) : null;
+  const phone = order.contactPhone || customer?.phone;
+  const result = await sendCodeToUser({
+    shopId: order.shopId,
+    targets: { sms: phone, whatsapp: phone, email: customer?.email },
+    code,
+    event: "delivery.otp",
+    vars: { orderNumber: order.orderNumber },
+    language: customer?.language,
+    userId: customer?.id || null,
+    label: "delivery-otp",
+  });
+  if (result) await OrderAssignment.update({ otpSentAt: new Date() }, { where: { id: assignment.id } });
+  return result;
+};
+
+/** Transaction pakki hone ke baad bhejo (jawab nahi rukta, rollback hua to kuch nahi jaata). Fail sirf log. */
+export const sendOtpAfterCommit = (args, transaction) => {
+  const run = () =>
+    deliverOtpToCustomer(args)
+      .then((r) => !r && console.warn(`[delivery-otp] order ${args.order.id}: no SMS / WhatsApp / email channel - customer sees the OTP in the app only`))
+      .catch((err) => console.error(`[delivery-otp] order ${args.order.id}:`, err.message));
+  if (transaction) transaction.afterCommit(() => setImmediate(run));
+  else setImmediate(run);
 };

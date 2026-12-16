@@ -54,6 +54,7 @@ const proofUpload = imagesUpload([
   { name: "signature", maxCount: 1 },
 ]);
 router.post("/me/assignments/:id/confirm", self, validateId(), proofUpload, validate(v.confirmDeliveryValidator), c.confirm);
+router.post("/me/assignments/:id/send-otp", self, validateId(), c.resendOtp);
 router.post("/me/location", self, validate(v.locationValidator), c.location);
 
 const viewTracking = authorizeAny("order.view", "delivery.assign", "delivery.update");

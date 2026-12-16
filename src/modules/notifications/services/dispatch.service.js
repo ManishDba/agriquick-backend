@@ -6,6 +6,7 @@ import { getChannelProvider } from "../providers/index.js";
 import { verifyTwilioSignature, publicUrl, TWILIO_CALLBACK_PATH } from "../providers/twilio.provider.js";
 import { DELIVERY_STATUSES, EXTERNAL_CHANNELS, retryDelayMs, STUCK_SENDING_MS } from "../config/notification.options.js";
 import { renderTemplate, pickLocale } from "./template.service.js";
+import { EVENTS } from "../config/notification.templates.js";
 
 // Outbox (notification_deliveries) ko provider tak pahunchana:
 //   claim (QUEUED -> SENDING, ek hi baar: do server / do sweep ek row nahi bhejte) -> provider -> SENT
@@ -86,20 +87,21 @@ const mask = (to) => {
 };
 
 /**
- * Login OTP bhejo (abhi, isi request mein). Itihaas mein sirf "bheja / fail" - OTP, sandesh, poora pata nahi.
- * Fail -> throw (auth apna dev fallback / OTP radd khud karta hai). Retry nahi (naya OTP user maangta hai).
+ * OTP bhejo (abhi, isi request mein): login (auth.otp) ya delivery (delivery.otp, vars: orderNumber).
+ * Itihaas mein sirf "bheja / fail" - OTP, sandesh, poora pata nahi.
+ * Fail -> throw (bulane wala apna fallback khud karta hai). Retry nahi (naya OTP user maangta hai).
  */
-export const sendOtpMessage = async ({ channel = "EMAIL", to, code, minutes, language, userId = null, shopId = null, provider: chosen }) => {
+export const sendOtpMessage = async ({ channel = "EMAIL", to, code, minutes, language, userId = null, shopId = null, provider: chosen, event = "auth.otp", vars = {} }) => {
   if (!EXTERNAL_CHANNELS.includes(channel)) throw new Error(`OTP channel not supported: ${channel}`);
   const locale = pickLocale(language);
-  const msg = await renderTemplate("auth.otp", channel, locale, { code, minutes });
+  const msg = await renderTemplate(event, channel, locale, { ...vars, code, minutes });
   // provider: OTP settings (Super Admin, shop / global) ka chuna hua; na diya ho to .env wala (purana tareeka)
   const provider = chosen === undefined ? getChannelProvider(channel, { purpose: "otp" }) : chosen;
   const row = await NotificationDelivery.create({
     userId,
     shopId,
-    event: "auth.otp",
-    category: "security",
+    event,
+    category: EVENTS[event]?.category || "security",
     channel,
     locale,
     recipient: mask(to),

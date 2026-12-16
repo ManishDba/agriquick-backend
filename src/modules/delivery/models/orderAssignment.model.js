@@ -36,6 +36,7 @@ const OrderAssignment = sequelize.define(
     otpCipher: { type: DataTypes.STRING(200) },
     otpAttempts: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
     otpGeneratedAt: { type: DataTypes.DATE },
+    otpSentAt: { type: DataTypes.DATE }, // aakhri baar customer ko SMS / email (partner ke "dobara bhejo" ka 30 sec niyam)
   },
   {
     tableName: "order_assignments",

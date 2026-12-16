@@ -31,7 +31,7 @@ const ADDR = { label: "Ghar", name: "Ramesh Patil", phone: "9822045190", address
 
 before(async () => {
   await cleanup();
-  srv = await startServer(5096, { STORAGE_DRIVER: "local" });
+  srv = await startServer(5096, { STORAGE_DRIVER: "local", NOTIFY_OTP_EMAIL_PROVIDER: "console", NOTIFY_CONSOLE_QUIET: "true" });
   ({ api, login } = srv);
   shopA = await Shop.create({ name: "Test Shop Int A", slug: "test-shop-int-a", state: "Maharashtra" });
   shopB = await Shop.create({ name: "Test Shop Int B", slug: "test-shop-int-b" });

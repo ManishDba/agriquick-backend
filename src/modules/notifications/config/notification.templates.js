@@ -29,6 +29,7 @@ export const EVENTS = {
   "assignment.cancelled": { category: "delivery", vars: [...ORDER_VARS, "reason"], sample: { orderNumber: "AQ-1024", shopName: "Kisan Kendra", reason: "reassigned" } },
   "assignment.accepted": { category: "delivery", vars: ["orderNumber", "partnerName"], sample: { orderNumber: "AQ-1024", partnerName: "Suresh" } },
   "assignment.rejected": { category: "delivery", vars: ["orderNumber", "partnerName", "reason"], sample: { orderNumber: "AQ-1024", partnerName: "Suresh", reason: "Vehicle not available" } },
+  "delivery.otp": { category: "delivery", sensitive: true, vars: ["code", "orderNumber"], sample: { code: "4829", orderNumber: "AQ-1024" } },
   "delivery.status": { category: "delivery", vars: ["orderNumber", "reason"], sample: { orderNumber: "AQ-1024", reason: "CUSTOMER_UNAVAILABLE" } },
   "delivery.failed": { category: "delivery", vars: ["orderNumber", "partnerName", "reason"], sample: { orderNumber: "AQ-1024", partnerName: "Suresh", reason: "WRONG_ADDRESS" } },
 
@@ -139,6 +140,11 @@ export const TEMPLATES = {
     channels: ["IN_APP"],
     en: { title: "{partnerName} rejected order #{orderNumber}", body: "Reason: {reason}. Assign another partner." },
     hi: { title: "{partnerName} ने ऑर्डर #{orderNumber} मना किया", body: "कारण: {reason}. किसी और पार्टनर को दें।" },
+  },
+  "delivery.otp": {
+    channels: ALL_EXTERNAL,
+    en: { title: "{code} is your AgriQuick delivery OTP", body: "Your delivery OTP for order #{orderNumber} is {code}. Tell it to the delivery partner only after you receive your goods. AgriQuick will never ask for it on a call.", sms: "{code} is your AgriQuick delivery OTP for order {orderNumber}. Share it with the delivery partner only after you receive the goods." },
+    hi: { title: "{code} आपका AgriQuick डिलीवरी OTP है", body: "ऑर्डर #{orderNumber} का डिलीवरी OTP {code} है। सामान मिलने के बाद ही डिलीवरी पार्टनर को बताएँ। AgriQuick कभी फ़ोन पर यह नहीं माँगता।", sms: "{code} आपका AgriQuick डिलीवरी OTP है (ऑर्डर {orderNumber})। सामान मिलने के बाद ही डिलीवरी पार्टनर को बताएँ।" },
   },
   "delivery.status.ACCEPTED": {
     channels: ["IN_APP"],

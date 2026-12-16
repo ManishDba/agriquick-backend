@@ -33,7 +33,8 @@ router.put(
 router.delete("/:id/variants/:variantId/shop-price", canEdit, validateId(), validateId("variantId"), products.clearShopPrice);
 
 // Images
-router.post("/:id/images", canEdit, validateId(), imageUpload("image"), products.addImage);
+router.post("/:id/images", canEdit, validateId(), imageUpload("image"), validate(v.imageMetaValidator), products.addImage);
+router.patch("/:id/images/:imageId", canEdit, validateId(), validateId("imageId"), validate(v.imageMetaUpdateValidator), products.updateImageMeta);
 router.delete("/:id/images/:imageId", canEdit, validateId(), validateId("imageId"), products.removeImage);
 router.patch("/:id/images/:imageId/primary", canEdit, validateId(), validateId("imageId"), products.makePrimaryImage);
 

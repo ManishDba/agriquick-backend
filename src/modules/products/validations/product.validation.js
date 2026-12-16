@@ -1,6 +1,6 @@
 // Product validators: (data) => { value, errors }   errors = { field: "CODE" } / { "variants.1.sku": "CODE" }
 import { str, optionalId, isId, pageParams, parseAmount, parseQuantity, parseHttpUrl } from "../../../core/validation.js";
-import { UNITS, GST_RATES, PRODUCT_STATUSES, LIMITS, SORTS } from "../config/product.options.js";
+import { UNITS, GST_RATES, PRODUCT_STATUSES, LIMITS, SORTS, PHOTO_FILTERS } from "../config/product.options.js";
 
 const SKU_RE = /^[A-Z0-9][A-Z0-9._/-]{1,49}$/;
 const BARCODE_RE = /^[0-9A-Za-z-]{4,64}$/;
@@ -36,8 +36,10 @@ const readVariant = (raw, i, errors) => {
   const priceGiven = !(v.sellingPrice === undefined || v.sellingPrice === null || str(String(v.sellingPrice)) === "");
   const sellingPrice = priceGiven ? parseAmount(v.sellingPrice) : null;
   if (priceGiven && (sellingPrice === null || sellingPrice <= 0)) at("sellingPrice", "SELLING_PRICE_INVALID");
-  const purchasePrice = str(String(v.purchasePrice ?? "")) === "" ? 0 : parseAmount(v.purchasePrice);
-  if (purchasePrice === null || purchasePrice < 0) at("purchasePrice", "PURCHASE_PRICE_INVALID");
+  // Khaali = tay nahi (null), ₹0 nahi - koi daam apne aap nahi bharta
+  const purchaseGiven = str(String(v.purchasePrice ?? "")) !== "";
+  const purchasePrice = purchaseGiven ? parseAmount(v.purchasePrice) : null;
+  if (purchaseGiven && (purchasePrice === null || purchasePrice < 0)) at("purchasePrice", "PURCHASE_PRICE_INVALID");
 
   const status = v.status === undefined ? "active" : v.status;
   if (!PRODUCT_STATUSES.includes(status)) at("status", "STATUS_INVALID");
@@ -178,5 +180,35 @@ export const listProductsQueryValidator = (query) => {
   if (status && !PRODUCT_STATUSES.includes(status)) errors.status = "STATUS_INVALID";
   if (!["all", "global", "shop", "mine"].includes(scope)) errors.scope = "SCOPE_INVALID";
   if (!SORTS.includes(sort)) errors.sort = "SORT_INVALID";
-  return { value: { search: search || undefined, status: status || undefined, scope, sort, ...ids, ...pageParams(query) }, errors };
+  const photo = str(query.photo);
+  if (photo && !PHOTO_FILTERS.includes(photo)) errors.photo = "PHOTO_FILTER_INVALID";
+  return { value: { search: search || undefined, status: status || undefined, photo: photo || undefined, scope, sort, ...ids, ...pageParams(query) }, errors };
 };
+
+/**
+ * Tasveer ki jaankari: alt text, source (kahan se), license (kis haq se).
+ * Upload (multipart) aur PATCH dono mein. partial = sirf bheje gaye field.
+ */
+export const imageMetaValidator = (data, { partial = false } = {}) => {
+  const errors = {};
+  const value = {};
+  const has = (field) => data[field] !== undefined;
+  if (!partial || has("altText")) {
+    const altText = str(data.altText);
+    if (altText.length > 200) errors.altText = "IMAGE_ALT_TOO_LONG";
+    value.altText = altText || null;
+  }
+  if (!partial || has("source")) {
+    const raw = str(data.source);
+    value.source = raw ? parseHttpUrl(raw, 500) : null;
+    if (raw && !value.source) errors.source = "IMAGE_SOURCE_INVALID";
+  }
+  if (!partial || has("license")) {
+    const license = str(data.license);
+    if (license.length > 200) errors.license = "IMAGE_LICENSE_TOO_LONG";
+    value.license = license || null;
+  }
+  if (partial && !Object.keys(value).length) errors.altText = "NOTHING_TO_UPDATE";
+  return { value, errors };
+};
+export const imageMetaUpdateValidator = (data) => imageMetaValidator(data, { partial: true });

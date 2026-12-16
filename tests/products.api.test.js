@@ -275,8 +275,9 @@ test("list: khoj (naam/SKU/barcode), category (subcategories samet), brand, supp
 });
 
 test("images: upload, mukhya, hatana, seema; category/brand delete products hon to nahi", async () => {
-  const upload = async (cookie, id) => {
+  const upload = async (cookie, id, meta = {}) => {
     const form = new FormData();
+    for (const [k, val] of Object.entries(meta)) form.append(k, val);
     form.append("image", new Blob([PNG]), "p.png");
     const r = await fetch(`${srv.base}/products/${id}/images`, { method: "POST", headers: { cookie }, body: form });
     return { status: r.status, data: await r.json() };
@@ -287,6 +288,29 @@ test("images: upload, mukhya, hatana, seema; category/brand delete products hon 
   const [first, second] = res.data.product.images;
   assert.equal((await fetch(first.url)).status, 200);
   assert.equal((await upload(a.cookie, ids.ureaProduct)).data.code, "PRODUCT_READ_ONLY");
+  // Bina jaankari: alt = product ka naam, license = kisne daali
+  assert.ok(first.altText);
+  assert.equal(first.license, "Uploaded by shop");
+  assert.equal(first.source, null);
+  assert.equal(first.generated, false);
+  // Photo filter: upload ke baad "has" mein, "missing" mein nahi
+  const listIds = async (photo) => (await a.get(`/products?photo=${photo}&limit=100`)).data.products.map((p) => p.id);
+  assert.ok((await listIds("has")).includes(ids.local));
+  assert.ok(!(await listIds("missing")).includes(ids.local));
+  assert.equal((await a.get("/products?photo=blue")).data.code, "PHOTO_FILTER_INVALID");
+
+  // Jaankari ke saath upload; galat source mana (file save hi nahi hoti)
+  assert.equal((await upload(a.cookie, ids.local, { source: "javascript:alert(1)" })).data.code, "IMAGE_SOURCE_INVALID");
+  res = await upload(a.cookie, ids.local, { altText: "Bag front", source: "https://example.com/bag", license: "Own photo" });
+  const third = res.data.product.images.at(-1);
+  assert.deepEqual([third.altText, third.source, third.license], ["Bag front", "https://example.com/bag", "Own photo"]);
+  // Badalna: sirf bheje gaye field; khaali license -> wapas "Uploaded by shop"
+  res = await a.patch(`/products/${ids.local}/images/${third.id}`, { license: "", altText: "Bag back" });
+  const edited = res.data.product.images.find((i) => i.id === third.id);
+  assert.deepEqual([edited.altText, edited.source, edited.license], ["Bag back", "https://example.com/bag", "Uploaded by shop"]);
+  assert.equal((await a.patch(`/products/${ids.local}/images/${third.id}`, {})).data.code, "NOTHING_TO_UPDATE");
+  assert.equal((await a.patch(`/products/${ids.ureaProduct}/images/${third.id}`, { altText: "x" })).data.code, "PRODUCT_READ_ONLY");
+  await a.del(`/products/${ids.local}/images/${third.id}`);
 
   res = await a.patch(`/products/${ids.local}/images/${second.id}/primary`);
   assert.deepEqual(res.data.product.images.map((i) => i.id), [second.id, first.id]);

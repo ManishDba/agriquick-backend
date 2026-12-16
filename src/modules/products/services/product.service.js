@@ -9,7 +9,7 @@ import { isPlatform, canSeeShared, canEditShared, sharedVisibleWhere } from "../
 import { saveImage, removeFile } from "../../../core/storage.js";
 import { slugify } from "../../../core/slug.js";
 import AppError from "../../../core/AppError.js";
-import { LIMITS } from "../config/product.options.js";
+import { LIMITS, GENERATED_IMAGE_LICENSES, isGeneratedImage } from "../config/product.options.js";
 
 // Kaun kya (categories/brands jaisa global + shop):
 //   platform (SUPER_ADMIN) -> sab; banate waqt shopId na de to global catalog
@@ -78,7 +78,7 @@ const serialize = (actor, p) => {
     catalogKey: p.catalogKey || null,
     taxInclusive: p.taxInclusive,
     status: p.status,
-    images: (p.images || []).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id).map((i) => ({ id: i.id, url: i.url, altText: i.altText || null, source: i.source || null, license: i.license || null, attribution: i.attribution || null })),
+    images: (p.images || []).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id).map((i) => ({ id: i.id, url: i.url, altText: i.altText || null, source: i.source || null, license: i.license || null, attribution: i.attribution || null, generated: isGeneratedImage(i.license) })),
     variants,
     priceRange: live.length ? { min: Math.min(...live), max: Math.max(...live) } : null,
     canEdit: editable,
@@ -332,14 +332,37 @@ export const clearShopPrice = async (actor, productId, variantId) => {
 };
 
 // ---------- images ----------
-export const addImage = async (actor, id, image) => {
+// Upload karne wale ne license nahi likha: kisne daali, wahi likho (zimmedari uploader ki)
+const uploadedLicense = (actor) => (isPlatform(actor) ? "Uploaded by platform admin" : "Uploaded by shop");
+
+export const addImage = async (actor, id, image, meta = {}) => {
   const product = await findEditable(actor, id);
   const count = await ProductImage.count({ where: { productId: product.id } });
   if (count >= LIMITS.images) {
     throw new AppError("Image limit reached", 400, { code: "IMAGE_LIMIT", params: { max: LIMITS.images } });
   }
   const { url, key } = await saveImage(image, "products");
-  await ProductImage.create({ productId: product.id, url, imageKey: key, sortOrder: count });
+  await ProductImage.create({
+    productId: product.id,
+    url,
+    imageKey: key,
+    sortOrder: count,
+    altText: meta.altText || product.name,
+    source: meta.source || null,
+    license: meta.license || uploadedLicense(actor),
+  });
+  return getProduct(actor, id);
+};
+
+/** Tasveer ki jaankari badlo (alt text / source / license) */
+export const updateImageMeta = async (actor, id, imageId, meta) => {
+  const product = await findEditable(actor, id);
+  const image = await ProductImage.findOne({ where: { id: imageId, productId: product.id } });
+  if (!image) throw new AppError("Image not found", 404, { code: "IMAGE_NOT_FOUND" });
+  const next = { ...meta };
+  if ("altText" in next && !next.altText) next.altText = product.name;
+  if ("license" in next && !next.license) next.license = uploadedLicense(actor);
+  await image.update(next);
   return getProduct(actor, id);
 };
 
@@ -380,7 +403,7 @@ const ORDER = {
   price_desc: (shopId) => [[sequelize.literal(`${minPriceSql(shopId)}`), "DESC NULLS LAST"]],
 };
 
-export const listProducts = async (actor, { search, status, scope, categoryId, brandId, supplierId, shopId, sort, page = 1, limit = 20 }) => {
+export const listProducts = async (actor, { search, status, scope, categoryId, brandId, supplierId, shopId, photo, sort, page = 1, limit = 20 }) => {
   const where = { [Op.and]: [sharedVisibleWhere(actor, Op)] };
   if (scope === "global") where.shopId = null;
   // Shop admin: "meri shop ka maal" = apne product + wo global jinka apna daam rakha ya stock hai
@@ -399,6 +422,12 @@ export const listProducts = async (actor, { search, status, scope, categoryId, b
   if (categoryId) where.categoryId = await descendantIds(categoryId); // subcategories samet
   if (brandId) where.brandId = brandId;
   if (supplierId) where.supplierId = supplierId;
+  if (photo) {
+    // Asli photo = koi bhi tasveer jo AgriQuick ki banayi (illustration/placeholder) nahi
+    const generated = Object.values(GENERATED_IMAGE_LICENSES).map((l) => sequelize.escape(l)).join(", ");
+    const withPhoto = sequelize.literal(`(SELECT product_id FROM product_images WHERE license IS NULL OR license NOT IN (${generated}))`);
+    where[Op.and].push({ id: { [photo === "has" ? Op.in : Op.notIn]: withPhoto } });
+  }
   if (search) {
     const like = `%${escapeLike(search)}%`;
     where[Op.and].push({

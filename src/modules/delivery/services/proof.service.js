@@ -6,7 +6,7 @@ import { DeliveryProof, DeliveryProofFile, OrderAssignment } from "../models/ind
 import { User, isPlatform } from "../../authentication/index.js";
 import { Order } from "../../orders/index.js";
 import { lockPartnerStep, applyPartnerStep } from "./tracking.service.js";
-import { issueOtp, otpMatches } from "./deliveryOtp.js";
+import { issueOtp, otpMatches, revealOtp, deliverOtpToCustomer, sendOtpAfterCommit } from "./deliveryOtp.js";
 import { ON_THE_WAY, deliveryProofRequired, deliveryPhotoRequired, otpMaxAttempts } from "../config/delivery.options.js";
 
 // Delivery proof & confirmation:
@@ -139,23 +139,53 @@ const activeOnTheWay = async (actor, orderId, transaction) => {
   if (!assignment || !ON_THE_WAY.includes(assignment.deliveryStatus)) {
     throw new AppError("The order is not out for delivery", 409, { code: "DELIVERY_NOT_ON_THE_WAY" });
   }
-  return assignment;
+  return { order, assignment };
+};
+
+const tooSoon = (since) => {
+  const wait = since ? RESEND_COOLDOWN_MS - (Date.now() - since) : 0;
+  if (wait > 0) throw new AppError("Please wait before asking for a new OTP", 429, { code: "DELIVERY_OTP_TOO_SOON", params: { seconds: Math.ceil(wait / 1000) } });
 };
 
 /**
- * Naya OTP (purana band, galat koshish 0). Customer ko naya code milta hai; shop ko nahi
- * (shop partner ko OTP de kar customer ki jaanch na chhod sake). 30 sec mein ek baar.
+ * Naya OTP (purana band, galat koshish 0) + customer ko SMS / email. Customer ko response mein bhi code milta hai;
+ * shop ko nahi (shop partner ko OTP de kar customer ki jaanch na chhod sake). 30 sec mein ek baar.
  */
 export const regenerateOtp = async (actor, orderId) => {
   if (!deliveryProofRequired()) throw new AppError("Delivery OTP is turned off", 409, { code: "DELIVERY_OTP_OFF" });
   const code = await sequelize.transaction(async (transaction) => {
-    const assignment = await activeOnTheWay(actor, orderId, transaction);
-    if (assignment.otpGeneratedAt && Date.now() - assignment.otpGeneratedAt < RESEND_COOLDOWN_MS) {
-      throw new AppError("Please wait before asking for a new OTP", 429, { code: "DELIVERY_OTP_TOO_SOON", params: { seconds: Math.ceil((RESEND_COOLDOWN_MS - (Date.now() - assignment.otpGeneratedAt)) / 1000) } });
-    }
-    return issueOtp(assignment, transaction);
+    const { order, assignment } = await activeOnTheWay(actor, orderId, transaction);
+    tooSoon(assignment.otpGeneratedAt);
+    const fresh = await issueOtp(assignment, transaction);
+    sendOtpAfterCommit({ order, assignment, code: fresh }, transaction);
+    return fresh;
   });
   return actor.role.scope === "self" ? { otp: code, regenerated: true } : { regenerated: true };
+};
+
+/**
+ * Partner: customer ke paas OTP nahi pahuncha -> wahi OTP dobara customer ko (SMS / WhatsApp / email).
+ * Code partner ko kabhi nahi; galat koshishein reset nahi (band OTP sirf customer / shop naya banate hain). 30 sec mein ek baar.
+ */
+export const resendOtpToCustomer = async (actor, assignmentId) => {
+  if (!isPartner(actor)) throw new AppError("You do not have permission to do this", 403, { code: "PERMISSION_DENIED" });
+  if (!deliveryProofRequired()) throw new AppError("Delivery OTP is turned off", 409, { code: "DELIVERY_OTP_OFF" });
+  const job = await sequelize.transaction(async (transaction) => {
+    const assignment = await OrderAssignment.findOne({ where: { id: assignmentId, partnerId: actor.id }, lock: transaction.LOCK.UPDATE, transaction });
+    if (!assignment) throw new AppError("Assignment not found", 404, { code: "ASSIGNMENT_NOT_FOUND" });
+    if (assignment.status !== "ACCEPTED" || !ON_THE_WAY.includes(assignment.deliveryStatus)) {
+      throw new AppError("The order is not out for delivery", 409, { code: "DELIVERY_NOT_ON_THE_WAY" });
+    }
+    if (assignment.otpAttempts >= otpMaxAttempts()) throw new AppError("Too many wrong OTPs. Ask the customer for a new OTP.", 429, { code: "DELIVERY_OTP_LOCKED" });
+    tooSoon(assignment.otpSentAt || assignment.otpGeneratedAt);
+    const code = revealOtp(assignment) || (await issueOtp(assignment, transaction));
+    await assignment.update({ otpSentAt: new Date() }, { transaction }); // jagah pakki: do click = ek SMS
+    const order = await Order.findByPk(assignment.orderId, { attributes: ["id", "orderNumber", "shopId", "customerId", "contactPhone"], transaction });
+    return { order, assignment, code };
+  });
+  const sent = await deliverOtpToCustomer(job);
+  if (!sent) throw new AppError("Could not send the OTP. Ask the customer to open the AgriQuick app.", 502, { code: "DELIVERY_OTP_SEND_FAILED" });
+  return { sent: true, via: sent.via, destination: sent.destination };
 };
 
 // ---------- proof dekhna ----------

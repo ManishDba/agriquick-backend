@@ -24,6 +24,15 @@ try {
   await sequelize.sync({ alter: true });
   console.log("Tables ready");
 
+  // Purani upload ki hui tasveeren (bina alt text / license): product ka naam + kisne daali
+  const [, fixed] = await sequelize.query(`
+    UPDATE product_images AS pi
+       SET alt_text = COALESCE(pi.alt_text, p.name),
+           license = COALESCE(pi.license, CASE WHEN p.shop_id IS NULL THEN 'Uploaded by platform admin' ELSE 'Uploaded by shop' END)
+      FROM products AS p
+     WHERE pi.product_id = p.id AND (pi.alt_text IS NULL OR pi.license IS NULL)`);
+  if (fixed?.rowCount) console.log(`Tasveeron ki jaankari bhari: ${fixed.rowCount}`);
+
   await seedRolesAndPermissions();
   console.log("Roles & permissions ready");
 

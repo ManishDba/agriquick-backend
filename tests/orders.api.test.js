@@ -39,7 +39,7 @@ const addToCart = (who, variantId, quantity) => who.post("/cart/items", { varian
 
 before(async () => {
   await cleanup();
-  srv = await startServer(5083, { ORDER_DELIVERY_CHARGE: "40" });
+  srv = await startServer(5083, { ORDER_DELIVERY_CHARGE: "40", NOTIFY_OTP_EMAIL_PROVIDER: "console", NOTIFY_CONSOLE_QUIET: "true" });
   ({ api, login } = srv);
   shopA = await Shop.create({ name: "Test Shop Ord A", slug: "test-shop-ord-a", phone: "+919822011400", address: "Plot 14, Market Yard", city: "Pune", state: "Maharashtra", pincode: "411037" });
   shopB = await Shop.create({ name: "Test Shop Ord B", slug: "test-shop-ord-b" });
