@@ -5,9 +5,9 @@ services:
   - type: web
     name: agriquick-backend
     runtime: node
-    region: singapore # Supabase project bhi Singapore (ap-southeast-1) mein banao: har query tez
+    region: frankfurt # Supabase project eu-west-1 (Ireland) mein hai: Frankfurt sabse paas (har query tez)
     plan: free # free: 15 min khaali rehne par so jaata hai (reminder jobs bhi ruk jaate hain); starter = hamesha chalu
-    branch: dev/ms_01
+    branch: master # Vercel bhi master (default branch) se deploy karta hai
     buildCommand: npm ci
     startCommand: npm start
     healthCheckPath: /api/health/live

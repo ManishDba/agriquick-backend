@@ -17,6 +17,8 @@ export const securityHeaders = (req, res, next) => {
 
 /** Production mein zaroori .env - kami ho to saaf galti (kya chahiye) aur band */
 export const checkProductionEnv = () => {
+  // Render khud RENDER=true lagata hai: wahan NODE_ENV=production bhoolna = mock payment, bina secure cookie -> chalne hi na do
+  if (process.env.RENDER === "true" && process.env.NODE_ENV !== "production") return ["NODE_ENV must be production on Render"];
   if (process.env.NODE_ENV !== "production") return [];
   const problems = [];
   for (const key of ["DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD", "CLIENT_URL", "PUBLIC_URL"]) if (!process.env[key]) problems.push(`${key} missing`);
