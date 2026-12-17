@@ -14,7 +14,9 @@
     "db:seed-catalog": "node src/scripts/seed-catalog.js",
     "db:seed-demo-data": "node src/scripts/seed-demo-data.js",
     "db:seed-store": "node src/scripts/seed-store-data.js",
-    "db:setup:prod": "node --env-file=.env.production.local src/scripts/db-setup.js"
+    "db:setup:prod": "node --env-file=.env.production.local src/scripts/db-setup.js",
+    "email:test": "node src/scripts/email-test.js",
+    "email:gmail-token": "node src/scripts/gmail-token.js"
   },
   "keywords": [],
   "author": "",

@@ -56,8 +56,13 @@ services:
       - { key: DB_USER, sync: false }
       - { key: DB_PASSWORD, sync: false }
       - { key: SUPER_ADMIN_EMAIL, sync: false }
+      # Render free plan SMTP (25/465/587) band rakhta hai -> email HTTPS API se (Gmail API / Brevo)
+      - key: EMAIL_TRANSPORT
+        value: gmail-api
       - { key: EMAIL, sync: false }
-      - { key: EMAIL_PASSWORD, sync: false }
+      - { key: GMAIL_CLIENT_ID, sync: false }
+      - { key: GMAIL_CLIENT_SECRET, sync: false }
+      - { key: GMAIL_REFRESH_TOKEN, sync: false }
       - { key: CLOUDINARY_CLOUD_NAME, sync: false }
       - { key: CLOUDINARY_API_KEY, sync: false }
       - { key: CLOUDINARY_API_SECRET, sync: false }

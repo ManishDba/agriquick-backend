@@ -1,5 +1,5 @@
-// Email: app ka wahi mailer (core/mailer.js, .env EMAIL / EMAIL_PASSWORD). Text + saaf HTML (AgriQuick ke rang).
-import { sendMail, verifyMailer } from "../../../core/mailer.js";
+// Email: app ka wahi mailer (core/mailer.js; EMAIL_TRANSPORT = smtp / gmail-api / brevo). Text + saaf HTML (AgriQuick ke rang).
+import { sendMail, verifyMailer, mailerConfigured } from "../../../core/mailer.js";
 
 const GREEN = "#176B3A"; // design system (email clients CSS variables nahi samajhte)
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -22,7 +22,8 @@ export const emailHtml = ({ message, highlight, link }) => {
 
 export default {
   name: "smtp",
-  isAvailable: () => Boolean(process.env.EMAIL && process.env.EMAIL_PASSWORD),
+  // Chuna hua EMAIL_TRANSPORT (smtp / gmail-api / brevo) taiyaar ho
+  isAvailable: () => mailerConfigured(),
   send: async ({ to, subject, message, highlight, link }) => {
     const text = link ? `${message}\n\n${link}` : message;
     const info = await sendMail({ to, subject, text, html: emailHtml({ message, highlight, link }) });

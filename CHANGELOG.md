@@ -2,6 +2,23 @@
 
 All notable changes to the AgriQuick backend.
 
+## 2026-12-17 (email)
+
+### Fixed
+- **Production email (login OTP) not sent on Render.** Render's free plan blocks outbound SMTP (ports 25, 465, 587), so Gmail SMTP requests hung until the client timed out.
+
+### Added
+- **`EMAIL_TRANSPORT` setting** (`src/core/mailer.js`). It picks how email is sent; each transport is one registry entry:
+  - `smtp` (default, unchanged)
+  - `gmail-api`: Gmail HTTPS API with an OAuth refresh token, sending from the same Gmail account
+  - `brevo`: Brevo HTTPS API
+- **`npm run email:gmail-token`**: one-time helper that gets `GMAIL_REFRESH_TOKEN` (scope `gmail.send` only).
+- **`npm run email:test -- --to=<email>`**: checks the configured transport and sends a real test email.
+
+### Changed
+- **SMTP timeouts.** The env SMTP transporter now has connection, greeting and socket timeouts (10–15 s), so a blocked port fails fast instead of hanging requests.
+- **Email availability.** The notifications email provider counts as available when the selected transport's env is complete; `EMAIL_PASSWORD` is no longer required for `gmail-api` or `brevo`.
+
 ## 2026-12-17
 
 ### Fixed
