@@ -10,6 +10,8 @@ const sequelize = new Sequelize(
     port: process.env.DB_PORT,
     dialect: process.env.DB_DIALECT,
     logging: false,
+    // Supabase pooler (session mode) mein connection seemit hain (free plan ~15): DB_POOL_MAX se kam-zyada karo
+    pool: { max: Number(process.env.DB_POOL_MAX) || 5, min: 0, idle: 10_000, acquire: 30_000 },
     // Supabase / managed Postgres: DB_SSL=true (connection encrypted rehta hai)
     ...(process.env.DB_SSL === "true" && {
       dialectOptions: { ssl: { require: true, rejectUnauthorized: false } },

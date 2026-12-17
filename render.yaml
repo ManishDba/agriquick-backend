@@ -1,27 +1,34 @@
-# Render Blueprint: AgriQuick backend (Express). Database Supabase par hai.
+# Render Blueprint: AgriQuick backend (Express). Database Supabase par hai, frontend Vercel par.
 # Secrets yahan kabhi mat likho: Render dashboard mein "sync: false" wali values bharo.
+# Poore steps: ../DEPLOYMENT.md -> "Vercel + Render + Supabase"
 services:
   - type: web
     name: agriquick-backend
     runtime: node
-    region: singapore
-    plan: free
+    region: singapore # Supabase project bhi Singapore (ap-southeast-1) mein banao: har query tez
+    plan: free # free: 15 min khaali rehne par so jaata hai (reminder jobs bhi ruk jaate hain); starter = hamesha chalu
     branch: dev/ms_01
     buildCommand: npm ci
     startCommand: npm start
-    healthCheckPath: /
+    healthCheckPath: /api/health/live
     envVars:
       - key: NODE_ENV
         value: production
+      - key: NODE_VERSION
+        value: "22"
       # Do proxy: Vercel (/api rewrite) + Render -> asli user IP (rate limit)
       - key: TRUST_PROXY
         value: "2"
       - key: HSTS
         value: "true"
+      # COOKIE_DOMAIN mat lagao: Vercel /api proxy se login cookie frontend ke domain par first-party rehti hai
       - key: DB_DIALECT
         value: postgres
       - key: DB_SSL
         value: "true"
+      # Supabase session pooler ki connection seema ke andar
+      - key: DB_POOL_MAX
+        value: "5"
       - key: DEV_LOGIN
         value: "false"
       - key: OTP_DEV_CONSOLE
@@ -30,14 +37,19 @@ services:
         value: cloudinary
       - key: PAYMENT_GATEWAY
         value: "off"
+      # Render khud banata hai. CONFIG_ENCRYPTION_KEY ki copy surakshit rakho (kho gayi to saved credentials dobara bharne honge)
       - key: JWT_SECRET
         generateValue: true
       - key: OTP_SECRET
         generateValue: true
       - key: CONFIG_ENCRYPTION_KEY
         generateValue: true
+      # https://<project>.vercel.app (ya apna domain)
       - { key: CLIENT_URL, sync: false }
+      # https://agriquick-backend.onrender.com
       - { key: PUBLIC_URL, sync: false }
+      # Supabase > Connect > Session pooler: host aws-0-<region>.pooler.supabase.com, port 5432,
+      # user postgres.<project-ref>, db postgres. (Direct db.<ref>.supabase.co sirf IPv6 hai - Render se nahi judta)
       - { key: DB_HOST, sync: false }
       - { key: DB_PORT, sync: false }
       - { key: DB_NAME, sync: false }

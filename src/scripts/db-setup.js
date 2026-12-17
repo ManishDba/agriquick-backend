@@ -33,6 +33,27 @@ try {
      WHERE pi.product_id = p.id AND (pi.alt_text IS NULL OR pi.license IS NULL)`);
   if (fixed?.rowCount) console.log(`Tasveeron ki jaankari bhari: ${fixed.rowCount}`);
 
+  // Supabase: "public" schema apne aap Data API (anon / authenticated key) par khula hota hai.
+  // Hamara app sirf backend se DB chhoota hai -> un roles ki pahunch band + har table par RLS (owner = app, uspar asar nahi).
+  const [[supabase]] = await sequelize.query("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') AS yes");
+  if (supabase?.yes) {
+    await sequelize.query(`
+      DO $$
+      DECLARE t record;
+      BEGIN
+        REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
+        REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;
+        REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM anon, authenticated;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM anon, authenticated;
+        FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tableowner = current_user LOOP
+          EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t.tablename);
+        END LOOP;
+      END $$;`);
+    console.log("Supabase: Data API (anon/authenticated) se tables band, RLS chalu");
+  }
+
   await seedRolesAndPermissions();
   console.log("Roles & permissions ready");
 
