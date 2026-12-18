@@ -1,6 +1,8 @@
 // Gmail API (EMAIL_TRANSPORT=gmail-api) ke liye GMAIL_REFRESH_TOKEN banao - ek baar, apne computer par.
 //   GMAIL_CLIENT_ID=... GMAIL_CLIENT_SECRET=... npm run email:gmail-token
-// Google Cloud mein OAuth client "Desktop app" type ka ho. Browser mein usi Gmail se login karo jo EMAIL hai.
+// OAuth client "Desktop app" (koi bhi port chalta hai) ya "Web application" ho - Web wale mein
+// Authorized redirect URI mein ye daalo: http://localhost:53682  (port badalna ho: GMAIL_REDIRECT_PORT)
+// Browser mein usi Gmail se login karo jo EMAIL hai.
 // Token sirf is terminal mein dikhta hai: Render ke Environment mein daalo, kahin commit mat karo.
 import "dotenv/config";
 import http from "node:http";
@@ -13,15 +15,16 @@ if (!clientId || !clientSecret) {
 }
 
 const SCOPE = "https://www.googleapis.com/auth/gmail.send"; // sirf bhejna - inbox padhne ki ijazat nahi
+const PORT = Number(process.env.GMAIL_REDIRECT_PORT) || 53682;
+const redirectUri = `http://localhost:${PORT}`;
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, "http://127.0.0.1");
+  const url = new URL(req.url, redirectUri);
   const code = url.searchParams.get("code");
   if (!code) {
     res.end(url.searchParams.get("error") || "Waiting...");
     return;
   }
-  const redirectUri = `http://127.0.0.1:${server.address().port}`;
   const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -41,8 +44,7 @@ const server = http.createServer(async (req, res) => {
   server.close();
 });
 
-server.listen(0, "127.0.0.1", () => {
-  const redirectUri = `http://127.0.0.1:${server.address().port}`;
+server.listen(PORT, "localhost", () => {
   const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   auth.search = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: "code", scope: SCOPE, access_type: "offline", prompt: "consent" });
   console.log("Ye link browser mein kholo aur apne Gmail (EMAIL) se allow karo:\n");
