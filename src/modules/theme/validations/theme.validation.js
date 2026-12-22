@@ -35,6 +35,15 @@ export const themeValidator = (data, { scope = "platform" } = {}) => {
     if (name.length < 2 || name.length > 60) errors["brand.name"] = "BRAND_NAME_INVALID";
     else set("brand", "name", name);
   }
+  // Logo ke saath naam dikhe? (naam vaikalpik - band = sirf logo)
+  if (typeof brand.showName === "boolean") set("brand", "showName", brand.showName);
+  // Naam ke do rang (hare header par): "Agri" + "Quick" - khaali = default (safed + accent)
+  for (const key of ["nameColor", "nameAccent"]) {
+    if (isBlank(brand[key])) continue;
+    const hex = str(brand[key]).toLowerCase();
+    if (!HEX_RE.test(hex)) errors[`brand.${key}`] = "COLOR_INVALID";
+    else set("brand", key, hex);
+  }
   if (!isBlank(brand.tagline)) {
     const tagline = str(brand.tagline);
     if (tagline.length > 120) errors["brand.tagline"] = "TAGLINE_TOO_LONG";
