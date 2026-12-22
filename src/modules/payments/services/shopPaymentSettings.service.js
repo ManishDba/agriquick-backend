@@ -17,7 +17,7 @@ const shopOrFail = async (shopId) => {
   return shop;
 };
 
-const webhookUrl = () => (process.env.PUBLIC_URL ? `${process.env.PUBLIC_URL.replace(/\/$/, "")}/api/payments/webhook/razorpay` : null);
+const webhookUrl = () => (process.env.PUBLIC_URL ? `${process.env.PUBLIC_URL.replace(/\/$/, "")}/api/payments/razorpay/webhook` : null);
 
 const serialize = (shop, row, settings) => {
   const secrets = readSecrets(row);

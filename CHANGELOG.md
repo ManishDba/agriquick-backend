@@ -2,6 +2,30 @@
 
 All notable changes to the AgriQuick backend.
 
+## 2026-12-22 (Razorpay webhook)
+
+### Added
+- **`POST /api/payments/razorpay/webhook`**: the Razorpay webhook URL. The old `/api/payments/webhook/razorpay` still works, and both share the same handler.
+- **`payment_webhook_events` table** (`PaymentWebhookEvent`). Each verified webhook gets one row with:
+  - gateway and event id (`x-razorpay-event-id`, or a sha256 of the body when the header is missing)
+  - event type
+  - pay_/order_/rfnd_ ids and our payment id
+  - status (`RECEIVED`/`PROCESSED`/`IGNORED`/`FAILED`), result, a short error, and the attempt count
+
+  It never stores the payload or secrets. A unique index on (gateway, event_id) blocks duplicates.
+- **`GET /api/payments/:id/webhook-events`** (`payment.manage`): the webhook history of one payment.
+- **`payment.authorized`** is handled. It records the pay_ id on the PENDING payment; the order is **not** marked paid until `payment.captured` / `order.paid` arrives.
+
+### Changed
+- **Duplicates.** If an event id is already PROCESSED or IGNORED, the webhook returns `{ received: true, duplicate: true }` and changes nothing. If an event FAILED, the Razorpay retry processes it again; the state changes are idempotent.
+- **Shop boundary.** An event signed with a shop's own webhook secret can only update that shop's payments. Anything else is ignored as `shop_mismatch`.
+- **Processing errors.** The event row is marked FAILED and the endpoint returns 500, so Razorpay retries. Logs carry the event id and type only, never secrets.
+- **Platform secret.** The `.env` `RAZORPAY_WEBHOOK_SECRET` (with key id and secret) is also accepted when `PAYMENT_GATEWAY` is not `razorpay`, so late events for payments that were already started still settle.
+- The shop payment settings screen shows the new webhook URL.
+
+### Deploy
+- New table only. Create it with `go-live -DbSetup` (`sync alter` adds the table; no data is changed).
+
 ## 2026-12-17 (email)
 
 ### Fixed

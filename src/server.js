@@ -33,7 +33,7 @@ app.use(
 app.use(
   express.json({
     verify: (req, res, buf) => {
-      if (req.originalUrl.startsWith("/api/payments/webhook")) req.rawBody = buf;
+      if (req.originalUrl.startsWith("/api/payments/webhook") || req.originalUrl.startsWith("/api/payments/razorpay/webhook")) req.rawBody = buf;
     },
   })
 );

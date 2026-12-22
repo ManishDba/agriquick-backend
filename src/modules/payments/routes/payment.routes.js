@@ -10,6 +10,8 @@ import * as payments from "../controllers/payment.controller.js";
 //   darj karna / refund: payment.manage      online pay (customer): order.create
 const router = Router();
 
+// Razorpay dashboard ka URL: /api/payments/razorpay/webhook (purana /webhook/razorpay bhi chalta hai)
+router.post("/razorpay/webhook", payments.razorpayWebhook);
 router.post("/webhook/:gateway", payments.webhook);
 
 router.use(authenticate);
@@ -36,6 +38,7 @@ router.post("/online/mock-complete", authorize("order.create"), validate(v.mockV
 
 router.get("/:id", authorize("payment.view"), validateId(), payments.get);
 router.get("/:id/receipt", authorize("payment.view"), validateId(), payments.receipt);
+router.get("/:id/webhook-events", authorize("payment.manage"), validateId(), payments.webhookEvents);
 router.post("/:id/refund", authorize("payment.manage"), validateId(), validate(v.refundValidator), payments.refund);
 router.post("/:id/fail", authorize("order.create"), validateId(), validate(v.failValidator), payments.onlineFail);
 

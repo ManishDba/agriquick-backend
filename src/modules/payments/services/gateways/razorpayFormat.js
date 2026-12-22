@@ -12,7 +12,8 @@ export const checkoutSignature = (secret, gatewayOrderId, gatewayPaymentId) => h
 
 /**
  * Webhook body -> ek jaisa event:
- *   { type: "payment.success" | "payment.failed" | "refund.success" | "refund.failed" | "ignored", ... }
+ *   { type: "payment.success" | "payment.authorized" | "payment.failed" | "refund.success" | "refund.failed" | "ignored", ... }
+ * payment.authorized = bank ne paisa rok liya, abhi liya NAHI (capture baaki) -> order PAID nahi hota.
  * Rakam rupaye mein (gateway paise mein bhejta hai).
  */
 export const parseEvent = (body) => {
@@ -22,10 +23,13 @@ export const parseEvent = (body) => {
   if ((name === "payment.captured" || name === "order.paid") && pay) {
     return { type: "payment.success", gatewayOrderId: pay.order_id, gatewayPaymentId: pay.id, amount: Number(pay.amount) / 100 };
   }
+  if (name === "payment.authorized" && pay) {
+    return { type: "payment.authorized", gatewayOrderId: pay.order_id, gatewayPaymentId: pay.id, amount: Number(pay.amount) / 100 };
+  }
   if (name === "payment.failed" && pay) {
     return { type: "payment.failed", gatewayOrderId: pay.order_id, gatewayPaymentId: pay.id, reason: pay.error_description || pay.error_reason || null };
   }
   if (name === "refund.processed" && refund) return { type: "refund.success", gatewayRefundId: refund.id, gatewayPaymentId: refund.payment_id };
   if (name === "refund.failed" && refund) return { type: "refund.failed", gatewayRefundId: refund.id, gatewayPaymentId: refund.payment_id };
-  return { type: "ignored", event: name || null };
+  return { type: "ignored", event: name || null, gatewayOrderId: pay?.order_id, gatewayPaymentId: pay?.id || refund?.payment_id, gatewayRefundId: refund?.id };
 };

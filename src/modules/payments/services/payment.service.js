@@ -1,7 +1,9 @@
 import { Op, QueryTypes } from "sequelize";
 import sequelize from "../../../config/db.js";
 import AppError from "../../../core/AppError.js";
-import { Payment, PaymentAccount } from "../models/index.js";
+import crypto from "node:crypto";
+import { Payment, PaymentAccount, PaymentWebhookEvent } from "../models/index.js";
+import { logger } from "../../../core/logger.js";
 import { resolvePaymentAccount } from "./paymentAccounts.service.js";
 import { Order } from "../../orders/index.js";
 import { Shop } from "../../shops/index.js";
@@ -246,9 +248,10 @@ export const startOnlinePayment = async (actor, { orderId }) => {
  * Gateway ne kaha "paisa aaya" (checkout verify ya webhook). Baar-baar aaye to bhi ek hi baar:
  * pehle se SUCCESS -> kuch nahi. FAILED tha (customer ne band kiya) par gateway ne capture kiya -> SUCCESS.
  */
-const completeGatewayPayment = async ({ gatewayOrderId, gatewayPaymentId, amount }) =>
+const completeGatewayPayment = async ({ gatewayOrderId, gatewayPaymentId, amount, shopId = null }) =>
   sequelize.transaction(async (transaction) => {
-    const found = await Payment.findOne({ where: { gatewayOrderId }, attributes: ["id", "orderId"], transaction });
+    if (!gatewayOrderId) return null;
+    const found = await Payment.findOne({ where: { gatewayOrderId, type: "payment", ...(shopId ? { shopId } : {}) }, attributes: ["id", "orderId"], transaction });
     if (!found) return null;
     const order = await Order.findByPk(found.orderId, { lock: transaction.LOCK.UPDATE, transaction });
     const payment = await Payment.findByPk(found.id, { lock: transaction.LOCK.UPDATE, transaction });
@@ -264,9 +267,10 @@ const completeGatewayPayment = async ({ gatewayOrderId, gatewayPaymentId, amount
   });
 
 /** Gateway / customer ne kaha "fail". Sirf PENDING -> FAILED (SUCCESS kabhi wapas nahi) */
-const failGatewayPayment = async ({ gatewayOrderId, paymentId, reason }) =>
+const failGatewayPayment = async ({ gatewayOrderId, paymentId, reason, shopId = null }) =>
   sequelize.transaction(async (transaction) => {
-    const found = await Payment.findOne({ where: paymentId ? { id: paymentId } : { gatewayOrderId }, attributes: ["id", "orderId"], transaction });
+    if (!paymentId && !gatewayOrderId) return null;
+    const found = await Payment.findOne({ where: { ...(paymentId ? { id: paymentId } : { gatewayOrderId, type: "payment" }), ...(shopId ? { shopId } : {}) }, attributes: ["id", "orderId"], transaction });
     if (!found) return null;
     await Order.findByPk(found.orderId, { lock: transaction.LOCK.UPDATE, transaction });
     const payment = await Payment.findByPk(found.id, { lock: transaction.LOCK.UPDATE, transaction });
@@ -312,32 +316,131 @@ export const mockComplete = async (actor, { paymentId, outcome }) => {
 };
 
 /**
- * Gateway webhook (login nahi, signature se pehchaan). Har event idempotent: dobara aaye to kuch nahi badalta.
- * Anjaana event / record -> 200 (gateway baar-baar na bheje).
+ * payment.authorized: bank ne paisa rok liya, liya NAHI. Order PAID nahi karte (capture / payment.captured ka intezaar);
+ * sirf pay_ id jod dete hain (pehchaan ke liye). SUCCESS / FAILED record ko nahi chhoote.
+ */
+const noteAuthorizedPayment = async ({ gatewayOrderId, gatewayPaymentId, shopId = null }) =>
+  sequelize.transaction(async (transaction) => {
+    if (!gatewayOrderId) return null;
+    const payment = await Payment.findOne({ where: { gatewayOrderId, type: "payment", ...(shopId ? { shopId } : {}) }, lock: transaction.LOCK.UPDATE, transaction });
+    if (!payment) return null;
+    if (payment.status === "PENDING" && !payment.transactionId && gatewayPaymentId) await payment.update({ transactionId: gatewayPaymentId }, { transaction });
+    return payment.id;
+  });
+
+/** Gateway ka refund nateeja (rfnd_ id se). Sirf PENDING refund badalta hai */
+const settleGatewayRefund = async ({ type, gatewayRefundId, shopId = null }) =>
+  sequelize.transaction(async (transaction) => {
+    if (!gatewayRefundId) return null;
+    const found = await Payment.findOne({ where: { type: "refund", transactionId: gatewayRefundId, ...(shopId ? { shopId } : {}) }, attributes: ["id", "orderId"], transaction });
+    if (!found) return null;
+    const order = await Order.findByPk(found.orderId, { lock: transaction.LOCK.UPDATE, transaction });
+    const refund = await Payment.findByPk(found.id, { lock: transaction.LOCK.UPDATE, transaction });
+    if (refund.status !== "PENDING") return refund.id;
+    await refund.update(type === "refund.success" ? { status: "SUCCESS", completedAt: new Date() } : { status: "FAILED", failureReason: "Refund failed at gateway" }, { transaction });
+    await refreshOrderPayment(refund.orderId, transaction);
+    if (refund.status === "SUCCESS") await emitPaymentCompleted({ payment: refund, order }, { transaction });
+    return refund.id;
+  });
+
+/** Event ki pehchaan: Razorpay ka x-razorpay-event-id; na ho to body ka sha256 (wahi body = wahi event) */
+const webhookEventId = (headers, rawBody) => {
+  const header = headers["x-razorpay-event-id"];
+  if (typeof header === "string" && /^[\w.:-]{1,100}$/.test(header)) return header;
+  return `sha256:${crypto.createHash("sha256").update(rawBody).digest("hex")}`;
+};
+
+/**
+ * Event ka record lo (pehli baar ya pichli baar FAILED / beech mein ruka). Pehle se PROCESSED / IGNORED -> null (duplicate).
+ * Ek saath do delivery: unique (gateway, event_id) - doosri ko duplicate.
+ */
+const claimWebhookEvent = async (values) => {
+  const where = { gateway: values.gateway, eventId: values.eventId };
+  const existing = await PaymentWebhookEvent.findOne({ where });
+  if (existing) {
+    if (existing.status === "PROCESSED" || existing.status === "IGNORED") return { duplicate: existing };
+    await existing.update({ attempts: existing.attempts + 1, status: "RECEIVED", error: null });
+    return { row: existing };
+  }
+  try {
+    return { row: await PaymentWebhookEvent.create(values) };
+  } catch (err) {
+    if (err.name === "SequelizeUniqueConstraintError") return { duplicate: await PaymentWebhookEvent.findOne({ where }) };
+    throw err;
+  }
+};
+
+/** Galti ka saaf sandesh (secret / payload kabhi nahi; lambai seemit) */
+const safeError = (err) => String(err?.code || err?.name || "ERROR").slice(0, 60) + (err?.message ? `: ${String(err.message).slice(0, 200)}` : "");
+
+/**
+ * Gateway webhook (login nahi). Kram:
+ *   1. signature (rawBody par HMAC SHA256, timing-safe) - .env ya kisi shop ka secret; galat -> 400, kuch save nahi
+ *   2. event id se ek hi baar: pehle ho chuka -> 200 { duplicate: true }
+ *   3. event chalao (har kaam apne DB transaction mein, idempotent): order PAID sirf captured / order.paid + sahi rakam par
+ *   4. nateeja event table mein; galti -> FAILED + 500 (gateway dobara bhejega)
+ * Anjaana event / record -> 200 IGNORED (gateway baar-baar na bheje).
  */
 export const handleWebhook = async (gatewayName, rawBody, headers, body) => {
-  // .env wala + har shop ka apna account: jiske webhook secret se signature mile wahi
   const candidates = await webhookGateways(gatewayName);
   if (!candidates.length) throw new AppError("Not found", 404, { code: "ROUTE_NOT_FOUND" });
-  const gateway = rawBody ? candidates.find((g) => g.verifyWebhook(rawBody, headers)) : null;
-  if (!gateway) throw new AppError("Invalid signature", 400, { code: "WEBHOOK_SIGNATURE_INVALID" });
-
-  const event = gateway.parseEvent(body);
-  if (event.type === "payment.success") await completeGatewayPayment(event);
-  else if (event.type === "payment.failed") await failGatewayPayment({ gatewayOrderId: event.gatewayOrderId, reason: event.reason });
-  else if (event.type === "refund.success" || event.type === "refund.failed") {
-    await sequelize.transaction(async (transaction) => {
-      const found = await Payment.findOne({ where: { type: "refund", transactionId: event.gatewayRefundId }, attributes: ["id", "orderId"], transaction });
-      if (!found) return;
-      const order = await Order.findByPk(found.orderId, { lock: transaction.LOCK.UPDATE, transaction });
-      const refund = await Payment.findByPk(found.id, { lock: transaction.LOCK.UPDATE, transaction });
-      if (refund.status !== "PENDING") return;
-      await refund.update(event.type === "refund.success" ? { status: "SUCCESS", completedAt: new Date() } : { status: "FAILED", failureReason: "Refund failed at gateway" }, { transaction });
-      await refreshOrderPayment(refund.orderId, transaction);
-      if (refund.status === "SUCCESS") await emitPaymentCompleted({ payment: refund, order }, { transaction });
-    });
+  const match = rawBody ? candidates.find((c) => c.gateway.verifyWebhook(rawBody, headers)) : null;
+  if (!match) {
+    logger.warn("Payment webhook rejected: invalid signature", { gateway: gatewayName, eventId: String(headers["x-razorpay-event-id"] || "").slice(0, 100) || undefined });
+    throw new AppError("Invalid signature", 400, { code: "WEBHOOK_SIGNATURE_INVALID" });
   }
-  return { received: true, event: event.type };
+  const { gateway, shopId } = match;
+  const event = gateway.parseEvent(body);
+  const eventType = String(body?.event || "unknown").slice(0, 60);
+  const claim = await claimWebhookEvent({
+    gateway: gatewayName,
+    eventId: webhookEventId(headers, rawBody),
+    eventType,
+    gatewayPaymentId: event.gatewayPaymentId || null,
+    gatewayOrderId: event.gatewayOrderId || null,
+    gatewayRefundId: event.gatewayRefundId || null,
+    shopId,
+  });
+  if (claim.duplicate) return { received: true, duplicate: true, event: event.type };
+  const row = claim.row;
+
+  try {
+    let paymentId = null;
+    if (event.type === "payment.success") paymentId = await completeGatewayPayment({ ...event, shopId });
+    else if (event.type === "payment.authorized") paymentId = await noteAuthorizedPayment({ ...event, shopId });
+    else if (event.type === "payment.failed") paymentId = await failGatewayPayment({ gatewayOrderId: event.gatewayOrderId, reason: event.reason, shopId });
+    else if (event.type === "refund.success" || event.type === "refund.failed") paymentId = await settleGatewayRefund({ ...event, shopId });
+
+    const handled = event.type !== "ignored" && paymentId;
+    // Record nahi mila: anjaana order, ya shop ke secret se doosri shop ka order (shop_mismatch)
+    let result = event.type;
+    if (event.type === "ignored") result = "unsupported_event";
+    else if (!paymentId) result = shopId && (await Payment.count({ where: { [Op.or]: [{ gatewayOrderId: event.gatewayOrderId || "-" }, { transactionId: event.gatewayRefundId || "-" }] } })) ? "shop_mismatch" : "record_not_found";
+    await row.update({ status: handled ? "PROCESSED" : "IGNORED", result, paymentId, processedAt: new Date(), error: null });
+    if (result === "shop_mismatch") logger.warn("Payment webhook ignored: event signed by another shop's secret", { eventId: row.eventId, eventType, shopId });
+    return { received: true, event: event.type };
+  } catch (err) {
+    await row.update({ status: "FAILED", error: safeError(err), processedAt: new Date() }).catch(() => {});
+    logger.error("Payment webhook processing failed", { eventId: row.eventId, eventType, gateway: gatewayName, error: safeError(err) });
+    throw new AppError("Webhook could not be processed", 500, { code: "WEBHOOK_PROCESSING_FAILED" });
+  }
+};
+
+/** Shop / admin: ek payment ka webhook itihaas (kab kya aaya, kya hua) */
+export const webhookHistory = async (actor, paymentId) => {
+  const where = accessWhere(actor);
+  const payment = where && isManager(actor) && (await Payment.findOne({ where: { ...where, id: paymentId }, attributes: ["id", "transactionId", "gatewayOrderId"] }));
+  if (!payment) throw notFound();
+  const ors = [{ paymentId: payment.id }];
+  if (payment.gatewayOrderId) ors.push({ gatewayOrderId: payment.gatewayOrderId });
+  if (payment.transactionId) ors.push({ gatewayPaymentId: payment.transactionId }, { gatewayRefundId: payment.transactionId });
+  const events = await PaymentWebhookEvent.findAll({
+    where: { [Op.or]: ors },
+    attributes: ["id", "eventId", "eventType", "status", "result", "attempts", "gatewayPaymentId", "gatewayRefundId", "createdAt", "processedAt"],
+    order: [["createdAt", "ASC"]],
+    limit: 100,
+  });
+  return events.map((e) => e.get({ plain: true }));
 };
 
 // ---------- refund ----------

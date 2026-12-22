@@ -43,7 +43,7 @@ const webhook = async (body, { secret = "mock_webhook_secret", gateway = "mock" 
   const raw = JSON.stringify(body);
   const res = await fetch(`${srv.base}/payments/webhook/${gateway}`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-razorpay-signature": hmac(secret, raw) },
+    headers: { "content-type": "application/json", "x-razorpay-signature": hmac(secret, raw), "x-razorpay-event-id": `TEST_evt_${crypto.randomUUID()}` },
     body: raw,
   });
   return { status: res.status, data: await res.json() };
@@ -220,7 +220,7 @@ test("online fail: customer ne band kiya -> FAILED; baad mein gateway ne capture
 
 test("webhook: galat signature 400, galat gateway 404, anjaana event / record 200; payment.failed (dobara bhi) -> naya prayas naya record", async () => {
   assert.equal((await webhook(captured("x", "y", 1), { secret: "wrong" })).data.code, "WEBHOOK_SIGNATURE_INVALID");
-  assert.equal((await webhook(captured("x", "y", 1), { gateway: "razorpay" })).status, 404);
+  assert.equal((await webhook(captured("x", "y", 1), { gateway: "paypal" })).status, 404); // anjaana gateway (razorpay: local DB mein kisi shop ka ho sakta hai)
   assert.equal((await webhook({ event: "payment.authorized", payload: {} })).data.event, "ignored");
   assert.equal((await webhook(captured("mock_order_unknown", "mock_pay_unknown", 5))).status, 200);
 

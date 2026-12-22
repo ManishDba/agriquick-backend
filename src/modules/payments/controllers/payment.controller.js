@@ -26,6 +26,10 @@ export const mockComplete = async (req, res) => send(res, await payments.mockCom
 
 /** Gateway webhook: login nahi; signature rawBody par */
 export const webhook = async (req, res) => res.json({ success: true, ...(await payments.handleWebhook(req.params.gateway, req.rawBody, req.headers, req.body)) });
+/** Razorpay webhook (seedha raasta): POST /api/payments/razorpay/webhook */
+export const razorpayWebhook = async (req, res) => res.json({ success: true, ...(await payments.handleWebhook("razorpay", req.rawBody, req.headers, req.body)) });
+/** Shop / admin: payment ka webhook itihaas */
+export const webhookEvents = async (req, res) => res.json({ success: true, events: await payments.webhookHistory(req.user, Number(req.params.id)) });
 
 export const receipt = async (req, res) => {
   const { buffer, filename } = await receiptFor(req.user, req.params.id);

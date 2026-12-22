@@ -1,7 +1,7 @@
 // Razorpay (REST API, bina SDK). Keys sirf .env mein, kabhi frontend/log mein nahi (key id public hai):
 //   PAYMENT_GATEWAY=razorpay  RAZORPAY_KEY_ID=rzp_...  RAZORPAY_KEY_SECRET=...  RAZORPAY_WEBHOOK_SECRET=...
-// Webhook URL (Razorpay dashboard): https://<api>/api/payments/webhook/razorpay
-//   events: payment.captured, payment.failed, refund.processed, refund.failed
+// Webhook URL (Razorpay dashboard): https://<api>/api/payments/razorpay/webhook  (purana: /api/payments/webhook/razorpay)
+//   events: payment.captured, payment.authorized, payment.failed, order.paid, refund.processed, refund.failed
 import AppError from "../../../../core/AppError.js";
 import { checkoutSignature, hmacHex, sameSignature, parseEvent } from "./razorpayFormat.js";
 

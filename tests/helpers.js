@@ -18,7 +18,7 @@ import { Product, ProductImage } from "../src/modules/products/models/index.js";
 import { StockItem, StockMovement, InventorySetting } from "../src/modules/inventory/models/index.js";
 import { Order } from "../src/modules/orders/models/index.js";
 import { Invoice, InvoiceCounter } from "../src/modules/invoices/models/index.js";
-import { Payment } from "../src/modules/payments/models/index.js";
+import { Payment, PaymentWebhookEvent } from "../src/modules/payments/models/index.js";
 import { KhataAccount, KhataEntry } from "../src/modules/khata/models/index.js";
 import { Reminder } from "../src/modules/collections/models/index.js";
 import { DeliveryPartner } from "../src/modules/delivery/models/index.js";
@@ -54,6 +54,16 @@ export const cleanup = async () => {
   await KhataAccount.destroy({ where: { id: accountIds } });
   // Test payments: pehle refunds (payment ka RESTRICT), phir payments; orders se PEHLE
   const testPayments = { [Op.or]: [{ customerId: { [Op.in]: testUsersSql } }, { shopId: { [Op.in]: testShopsSql } }] };
+  // Test webhook events (event id TEST_ / test shop / test payment ke) - payments se PEHLE
+  await PaymentWebhookEvent.destroy({
+    where: {
+      [Op.or]: [
+        { eventId: { [Op.like]: "TEST\\_%" } },
+        { shopId: { [Op.in]: testShopsSql } },
+        { paymentId: { [Op.in]: sequelize.literal("(SELECT id FROM payments WHERE shop_id IN (SELECT id FROM shops WHERE slug LIKE 'test-shop-%'))") } },
+      ],
+    },
+  });
   await Payment.destroy({ where: { ...testPayments, type: "refund" } });
   await Payment.destroy({ where: testPayments });
   // Test invoices (lines cascade) + counters: orders/shops se PEHLE (RESTRICT)

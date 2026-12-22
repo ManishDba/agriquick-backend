@@ -4,7 +4,7 @@ import AppError from "../../../core/AppError.js";
 import { openJson } from "../../../core/secretBox.js";
 import { ShopPaymentSetting, PaymentAccount } from "../models/index.js";
 import { getGateway } from "./gateways/index.js";
-import { makeRazorpay } from "./gateways/razorpay.gateway.js";
+import envRazorpay, { makeRazorpay } from "./gateways/razorpay.gateway.js";
 import { MANUAL_METHODS } from "../config/payment.options.js";
 
 export const GATEWAY_PROVIDERS = ["inherit", "razorpay", "off"];
@@ -68,16 +68,22 @@ export const assertCounterMethod = async (shopId, method, transaction) => {
   if (!settings.counterMethods.includes(method)) throw disabled("PAYMENT_METHOD_DISABLED", "method");
 };
 
-/** Webhook: kaunse gateways (.env + shops ke apne Razorpay) - signature se pehchaan */
+/**
+ * Webhook: kaunse gateways (.env + shops ke apne Razorpay) - signature se pehchaan.
+ * [{ gateway, shopId }] - shopId: shop ke apne secret se aaya event sirf USI shop ke payments badal sakta hai
+ * (ek shop ka secret doosri shop ka order "paid" na kar sake). null = platform (.env) - sab shops.
+ */
 export const webhookGateways = async (name) => {
   const list = [];
   const envGateway = getGateway();
-  if (envGateway?.name === name) list.push(envGateway);
+  if (envGateway?.name === name) list.push({ gateway: envGateway, shopId: null });
   if (name === "razorpay") {
+    // .env ka RAZORPAY_WEBHOOK_SECRET: PAYMENT_GATEWAY razorpay na ho tab bhi (shops "inherit" se chalu kar sakti hain)
+    if (envGateway?.name !== "razorpay" && envRazorpay.isConfigured() && process.env.RAZORPAY_WEBHOOK_SECRET) list.push({ gateway: envRazorpay, shopId: null });
     const rows = await ShopPaymentSetting.findAll({ where: { gatewayProvider: "razorpay" } });
     for (const row of rows) {
       const g = gatewayFromSettings(row.get({ plain: true }), row);
-      if (g) list.push(g);
+      if (g) list.push({ gateway: g, shopId: row.shopId });
     }
   }
   return list;
