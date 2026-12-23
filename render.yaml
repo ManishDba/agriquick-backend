@@ -33,6 +33,10 @@ services:
         value: "false"
       - key: OTP_DEV_CONSOLE
         value: "false"
+      # Razorpay verification demo customer: dashboard mein true karo sirf verification ke dauran (khaali = band)
+      - { key: DEMO_LOGIN_ENABLED, sync: false }
+      - { key: DEMO_USER_EMAIL, sync: false }
+      - { key: DEMO_USER_OTP, sync: false }
       - key: STORAGE_DRIVER
         value: cloudinary
       - key: PAYMENT_GATEWAY

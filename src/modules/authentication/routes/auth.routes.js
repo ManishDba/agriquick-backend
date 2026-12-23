@@ -35,6 +35,13 @@ if (authConfig.devLogin.enabled) {
   router.post("/dev/login", auth.devLogin);
 }
 
+// ---- Razorpay verification demo customer (DEMO_LOGIN_ENABLED): sirf yaad dilana, route alag nahi ----
+if (authConfig.demoLogin.misconfigured) {
+  console.error("[auth] DEMO_LOGIN_ENABLED=true par DEMO_USER_EMAIL / DEMO_USER_OTP (6 ank) sahi nahi - demo login BAND");
+} else if (authConfig.demoLogin.enabled) {
+  console.warn(`[auth] DEMO LOGIN chalu hai: ${authConfig.demoLogin.email} tay OTP se (CUSTOMER). Verification ke baad DEMO_LOGIN_ENABLED=false karo.`);
+}
+
 // Users / roles / permissions ka admin kaam: access module (/api/access/*)
 
 export default router;

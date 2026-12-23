@@ -9,6 +9,7 @@ import { loadUserContext, toPublicUser } from "./userContext.service.js";
 import { SELF_SIGNUP_ROLE } from "../config/rbac.defaults.js";
 import { authConfig } from "../config/auth.config.js";
 import { assertShopActive } from "./access.service.js";
+import { isDemoIdentifier, demoOtpRequestResponse, verifyDemoOtp } from "./demoLogin.service.js";
 import AppError from "../../../core/AppError.js";
 
 const allowSelfSignup = () => (process.env.AUTH_ALLOW_SIGNUP || "true").toLowerCase() === "true";
@@ -76,6 +77,9 @@ const sendFallback = async (config, channel, identifier, user, message) => {
 /** Step 1: OTP bhejna. language = email kis bhasha mein jaye (user ki pasand pehle). shopId = jis shop se login */
 export const requestLoginOtp = async ({ channel: channelName = "email", identifier: raw, ip, language, shopId }) => {
   const { channel, identifier } = resolveChannel(channelName, raw);
+
+  // Razorpay demo customer (DEMO_LOGIN_ENABLED): kuch nahi bhejna, tay OTP verify par jaancha jaata hai
+  if (isDemoIdentifier(channel.name, identifier)) return demoOtpRequestResponse();
 
   const user = await findUser(channel, identifier);
   assertActive(user);
@@ -152,6 +156,9 @@ const startSession = async (user) => {
 /** Step 2: OTP verify -> user (nahi hai to CUSTOMER banao) -> token */
 export const verifyLoginOtp = async ({ channel: channelName = "email", identifier: raw, code, language, shopId }) => {
   const { channel, identifier } = resolveChannel(channelName, raw);
+  // Razorpay demo customer: tay OTP + sirf CUSTOMER role; session normal jaisa (active / shop jaanch)
+  if (isDemoIdentifier(channel.name, identifier)) return startSession(await verifyDemoOtp(code));
+
   const existing = await findUser(channel, identifier);
   await otpConfigFor(channel, existing, shopId);
 

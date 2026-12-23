@@ -50,6 +50,24 @@ export const authConfig = {
     },
     domain: "@agriquick.local",
   },
+  // Payment gateway (Razorpay) verification ka demo CUSTOMER: ek tay email + tay OTP, koi email nahi jaata.
+  // Production mein bhi chal sakta hai (reviewer live site par checkout karta hai) - kaam khatam hote hi
+  // DEMO_LOGIN_ENABLED=false karo. OTP sirf backend .env mein; kabhi frontend / API response mein nahi.
+  // Galat config (email ya 6 ank ka OTP nahi) = band.
+  demoLogin: {
+    get email() {
+      return String(process.env.DEMO_USER_EMAIL || "").trim().toLowerCase();
+    },
+    get otp() {
+      return String(process.env.DEMO_USER_OTP || "").trim();
+    },
+    get misconfigured() {
+      return process.env.DEMO_LOGIN_ENABLED === "true" && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.email) || !/^\d{6}$/.test(this.otp));
+    },
+    get enabled() {
+      return process.env.DEMO_LOGIN_ENABLED === "true" && !this.misconfigured;
+    },
+  },
   // Kaunse OTP channels chalu hain (future: sms, whatsapp)
   enabledChannels: (process.env.AUTH_OTP_CHANNELS || "email").split(",").map((c) => c.trim()),
 };

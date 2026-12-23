@@ -2,6 +2,17 @@
 
 All notable changes to the AgriQuick backend.
 
+## 2026-12-23 (Razorpay demo customer)
+
+### Added
+- **Demo customer login for Razorpay verification.** Set `DEMO_LOGIN_ENABLED=true`, and `DEMO_USER_EMAIL` then logs in through the normal `/api/auth/otp/request` and `/api/auth/otp/verify` with the fixed `DEMO_USER_OTP`.
+  - No email is sent and no OTP row is created.
+  - Only works when that account has the `CUSTOMER` role.
+  - The OTP never appears in a response.
+  - It is off when the flag is false or the config is invalid.
+- **`npm run db:seed-razorpay-demo`** (and `:prod`): creates the demo customer, or repairs it if it is blocked. Safe to run more than once. It will not change an existing account that has a different role.
+- Steps to enable and disable it: `DEPLOYMENT.md` section 10.
+
 ## 2026-12-22 (Razorpay webhook)
 
 ### Added
