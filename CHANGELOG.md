@@ -2,6 +2,12 @@
 
 All notable changes to the AgriQuick backend.
 
+## 2026-12-24 (logo and splash screen, frontend)
+
+- New AgriQuick logo: header, login, favicon, installed app icons. A logo uploaded by the shop still wins.
+- Splash screen with the full logo when the app opens on a phone or as an installed app (once per app open).
+- Source images: `agriquick-frontend/scripts/brand/`; run `node scripts/make-pwa-icons.mjs` after changing them.
+
 ## 2026-12-24 (what customers see)
 
 ### Added
