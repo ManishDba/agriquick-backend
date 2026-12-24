@@ -15,7 +15,7 @@ import Brand from "../src/modules/brands/models/brand.model.js";
 import Supplier from "../src/modules/suppliers/models/supplier.model.js";
 import SupplierTransaction from "../src/modules/suppliers/models/supplierTransaction.model.js";
 import { Product, ProductImage } from "../src/modules/products/models/index.js";
-import { StockItem, StockMovement, InventorySetting } from "../src/modules/inventory/models/index.js";
+import { StockItem, StockBatch, StockMovement, InventorySetting } from "../src/modules/inventory/models/index.js";
 import { Order } from "../src/modules/orders/models/index.js";
 import { Invoice, InvoiceCounter } from "../src/modules/invoices/models/index.js";
 import { Payment, PaymentWebhookEvent } from "../src/modules/payments/models/index.js";
@@ -26,6 +26,7 @@ import { removeProofFiles } from "../src/modules/delivery/services/proof.service
 import { NotificationDelivery } from "../src/modules/notifications/models/index.js";
 import { removeReviewFiles } from "../src/modules/reviews/services/review.service.js";
 import { PurchaseOrder, PurchaseOrderItem, PurchaseReceipt, PurchaseReceiptItem, PurchasePayment } from "../src/modules/purchases/models/index.js";
+import { SalesReturn, PurchaseReturn } from "../src/modules/returns/models/index.js";
 
 export const DOMAIN = "@agriquick.test";
 export { sequelize, User, Role, Permission, OtpCode, Shop, Category, Brand, Supplier, createOtp };
@@ -66,6 +67,9 @@ export const cleanup = async () => {
   });
   await Payment.destroy({ where: { ...testPayments, type: "refund" } });
   await Payment.destroy({ where: testPayments });
+  // Test maal wapsi (lines cascade): payments ke BAAD, invoices / orders / purchases se PEHLE (RESTRICT)
+  await SalesReturn.destroy({ where: { [Op.or]: [{ shopId: { [Op.in]: testShopsSql } }, { orderId: { [Op.in]: sequelize.literal(`(SELECT id FROM orders WHERE customer_id IN (SELECT id FROM users WHERE email LIKE '%${DOMAIN}'))`) } }] } });
+  await PurchaseReturn.destroy({ where: { shopId: { [Op.in]: testShopsSql } } });
   // Test invoices (lines cascade) + counters: orders/shops se PEHLE (RESTRICT)
   await Invoice.destroy({ where: { [Op.or]: [{ customerId: { [Op.in]: testUsersSql } }, { shopId: { [Op.in]: testShopsSql } }] } });
   await InvoiceCounter.destroy({ where: { shopId: { [Op.in]: testShopsSql } } });
@@ -102,6 +106,7 @@ export const cleanup = async () => {
     ],
   };
   await StockMovement.destroy({ where: testStockWhere });
+  await StockBatch.destroy({ where: testStockWhere });
   await StockItem.destroy({ where: testStockWhere });
   await InventorySetting.destroy({ where: { shopId: testShops.map((s) => s.id) } });
   // Test products (naam "Test ..." ya test shop ke): variants/images/daam cascade se; image files hatao

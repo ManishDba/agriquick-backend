@@ -1,7 +1,7 @@
 import { Router } from "express";
 import validate, { validateId } from "../../../middlewares/validate.js";
 import { authenticate, authorize } from "../../authentication/index.js";
-import { optionalAuthenticate } from "../../authentication/middlewares/authenticate.js";
+import { optionalAuthenticate, customerFeature } from "../../authentication/middlewares/authenticate.js";
 import * as v from "../validations/cart.validation.js";
 import * as cart from "../controllers/cart.controller.js";
 
@@ -20,6 +20,7 @@ router.use(authenticate, authorize("cart.manage"));
 router.post("/merge", validate(v.guestCartValidator), cart.merge); // login ke baad guest cart account mein
 
 // Wishlist (product)
+router.use("/wishlist", customerFeature("wishlist"));
 router.get("/wishlist", validate(v.shopQueryValidator, "query"), cart.wishlistGet);
 router.put("/wishlist/:productId", validateId("productId"), validate(v.shopQueryValidator), cart.wishlistAdd);
 router.delete("/wishlist/:productId", validateId("productId"), validate(v.shopQueryValidator, "query"), cart.wishlistRemove);

@@ -1,6 +1,7 @@
 import { Op } from "sequelize";
 import sequelize from "../../../config/db.js";
 import AppError from "../../../core/AppError.js";
+import { isFeatureEnabledFor } from "../../../config/features.js";
 import { isPlatform } from "../../authentication/index.js";
 import { Order } from "../../orders/index.js";
 import { loadAccountViews } from "../../khata/index.js";
@@ -37,7 +38,8 @@ export const getDues = async (actor, { shopId, filter = "all", withinDays = 7, s
   const scope = scopeFor(actor, shopId);
   const today = todayInIndia();
   const horizon = addDays(today, withinDays);
-  const views = (await loadAccountViews(scope)).filter((v) => v.balance.outstanding > 0);
+  // Grahak ko khata na dikhana ho to yahan bhi nahi (sirf orders ka baaki)
+  const views = (actor.role.scope === "self" && !isFeatureEnabledFor(actor, "khata") ? [] : await loadAccountViews(scope)).filter((v) => v.balance.outstanding > 0);
 
   const isOverdue = (v) => v.balance.overdue > 0;
   const isUpcoming = (v) => !isOverdue(v) && v.balance.nextDueDate && v.balance.nextDueDate <= horizon;
@@ -50,10 +52,10 @@ export const getDues = async (actor, { shopId, filter = "all", withinDays = 7, s
   const reminders = await lastReminders(pageItems.map((v) => v.id));
 
   // Orders ka baaki (COD / aadha paisa): cancel nahi, poora nahi aaya
-  const orderWhere = { ...scope, status: { [Op.ne]: "CANCELLED" }, [Op.and]: [sequelize.literal(`"grand_total" - "amount_paid" > 0.001`)] };
+  const orderWhere = { ...scope, status: { [Op.ne]: "CANCELLED" }, [Op.and]: [sequelize.literal(`"grand_total" - "return_total" - "amount_paid" > 0.001`)] };
   const orders = await Order.findAll({
     where: orderWhere,
-    attributes: ["id", "orderNumber", "contactName", "contactPhone", "grandTotal", "amountPaid", "paymentMethod", "paymentStatus", "status", "createdAt", "shopId"],
+    attributes: ["id", "orderNumber", "contactName", "contactPhone", "grandTotal", "returnTotal", "amountPaid", "paymentMethod", "paymentStatus", "status", "createdAt", "shopId"],
     order: [["createdAt", "ASC"]],
     limit: 50,
   });
@@ -65,7 +67,7 @@ export const getDues = async (actor, { shopId, filter = "all", withinDays = 7, s
     status: o.status,
     paymentMethod: o.paymentMethod,
     paymentStatus: o.paymentStatus,
-    amountDue: money(Number(o.grandTotal) - Number(o.amountPaid)),
+    amountDue: money(Number(o.grandTotal) - Number(o.returnTotal) - Number(o.amountPaid)),
     createdAt: o.createdAt,
   }));
 

@@ -1,6 +1,6 @@
 import sequelize from "../../../config/db.js";
 import AppError from "../../../core/AppError.js";
-import { isFeatureEnabled } from "../../../config/features.js";
+import { customerSees, isFeatureEnabled, isFeatureEnabledFor } from "../../../config/features.js";
 import { isPlatform } from "../../authentication/index.js";
 import { User, Role } from "../../authentication/models/index.js";
 import { Shop } from "../../shops/index.js";
@@ -33,7 +33,7 @@ export const dashboardKind = (actor) => {
 /** Is user ko kaunse widgets mil sakte hain (feature chalu + permission) */
 export const availableWidgets = (actor) => {
   const kind = dashboardKind(actor);
-  return { kind, widgets: WIDGETS[kind].filter((w) => (!w.feature || isFeatureEnabled(w.feature)) && (!w.permission || isPlatform(actor) || actor.permissions.includes(w.permission))) };
+  return { kind, widgets: WIDGETS[kind].filter((w) => (!w.feature || isFeatureEnabledFor(actor, w.feature)) && (!w.customerKey || customerSees(w.customerKey, actor.shopId)) && (!w.permission || isPlatform(actor) || actor.permissions.includes(w.permission))) };
 };
 
 const TERMINAL = ["DELIVERED", "CANCELLED"];
@@ -150,7 +150,7 @@ const LOADERS = {
 
   customer: {
     summary: async (ctx) => {
-      const [orders, dues] = await Promise.all([ctx.once("myOrders", () => listOrders(ctx.actor, { limit: 30 })), isFeatureEnabled("collections") ? ctx.once("dues", () => getDues(ctx.actor, { limit: 5 })) : null]);
+      const [orders, dues] = await Promise.all([ctx.once("myOrders", () => listOrders(ctx.actor, { limit: 30 })), isFeatureEnabledFor(ctx.actor, "collections") ? ctx.once("dues", () => getDues(ctx.actor, { limit: 5 })) : null]);
       const c = orders.counts;
       return {
         total: Object.values(c).reduce((s, n) => s + n, 0),

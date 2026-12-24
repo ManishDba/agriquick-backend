@@ -22,6 +22,9 @@ try {
 
   // alter: true -> naye columns/tables jodta hai, data nahi mitata
   await sequelize.sync({ alter: true });
+  // alter foreign key wale column ka NOT NULL nahi hataata. Counter (POS) bill bina app account wale grahak ka bhi hota hai.
+  // Dobara chalane par kuch nahi badalta; purani rows waisi hi.
+  for (const table of ["orders", "payments", "invoices"]) await sequelize.query(`ALTER TABLE ${table} ALTER COLUMN customer_id DROP NOT NULL`);
   console.log("Tables ready");
 
   // Purani upload ki hui tasveeren (bina alt text / license): product ka naam + kisne daali

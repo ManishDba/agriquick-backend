@@ -16,6 +16,9 @@ router.get("/:id", authorize("shop.view"), validateId(), shops.get);
 router.post("/", authorize("shop.manage"), validate(v.createShopValidator), shops.create);
 router.patch("/:id", authorize("shop.update"), validateId(), validate(v.updateShopValidator), shops.update);
 router.patch("/:id/status", authorize("shop.manage"), validateId(), validate(v.shopStatusValidator), shops.updateStatus);
+// Grahak ke app mein kya dikhe: shop admin apni, super admin koi bhi shop
+router.get("/:id/customer-app", authorize("shop.update"), validateId(), shops.customerApp);
+router.put("/:id/customer-app/:key", authorize("shop.update"), validateId(), validate(v.customerFeatureValidator), shops.setCustomerFeature);
 router.post("/:id/logo", authorize("shop.update"), validateId(), imageUpload("logo"), shops.uploadLogo);
 router.delete("/:id/logo", authorize("shop.update"), validateId(), shops.removeLogo);
 

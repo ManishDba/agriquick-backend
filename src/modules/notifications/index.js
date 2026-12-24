@@ -8,6 +8,7 @@ import { getChannelProvider, channelAvailability, registerProvider } from "./pro
 import { registerOtpProvider, describeOtpProviders } from "./providers/otp.catalog.js";
 import { registerOrderNotifications } from "./integrations/orders.js";
 import { registerPaymentNotifications } from "./integrations/payments.js";
+import { registerStockNotifications } from "./integrations/stock.js";
 import { registerShopNotifications } from "./integrations/shops.js";
 import { retryEnabled, retrySweepSeconds } from "./config/notification.options.js";
 
@@ -21,6 +22,7 @@ import { retryEnabled, retrySweepSeconds } from "./config/notification.options.j
 registerOrderNotifications();
 registerPaymentNotifications();
 registerShopNotifications();
+registerStockNotifications();
 
 export {
   Notification,

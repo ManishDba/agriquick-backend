@@ -16,7 +16,12 @@ export default {
   verifyCheckout: ({ gatewayOrderId, gatewayPaymentId, signature }) => sameSignature(checkoutSignature(secret(), gatewayOrderId, gatewayPaymentId), signature),
   verifyWebhook: (rawBody, headers) => sameSignature(hmacHex(webhookSecret(), rawBody), headers["x-razorpay-signature"]),
   parseEvent,
-  refund: async () => ({ gatewayRefundId: `mock_rfnd_${rand()}`, status: "SUCCESS" }),
+  // Test: MOCK_REFUND=pending (turant pakka nahi) / fail (gateway mana kare)
+  refund: async () => {
+    if (process.env.MOCK_REFUND === "fail") throw new Error("Mock refund failed");
+    return { gatewayRefundId: `mock_rfnd_${rand()}`, status: process.env.MOCK_REFUND === "pending" ? "PENDING" : "SUCCESS" };
+  },
+  fetchRefund: async () => ({ status: "SUCCESS" }),
   /** Dev "Pay" button: jaise customer ne gateway par pay kiya (signature ke saath) */
   simulate: (gatewayOrderId) => {
     const gatewayPaymentId = `mock_pay_${rand()}`;

@@ -1,6 +1,7 @@
 import { Router } from "express";
+import { customerFeature } from "../../authentication/middlewares/authenticate.js";
 import validate, { validateId } from "../../../middlewares/validate.js";
-import { authenticate, authorize } from "../../authentication/index.js";
+import { authenticate, authorize, authorizeAny } from "../../authentication/index.js";
 import * as v from "../validations/payment.validation.js";
 import * as payments from "../controllers/payment.controller.js";
 
@@ -21,6 +22,7 @@ router.get("/config", payments.config);
 //   Super Admin koi bhi shop; shop staff (payment.manage) sirf apni - service jaanchti hai
 router.get("/shops/:shopId/settings", authorize("payment.manage"), validateId("shopId"), payments.shopSettings);
 router.put("/shops/:shopId/settings", authorize("payment.manage"), validateId("shopId"), validate(v.shopPaymentSettingsValidator), payments.saveShopSettings);
+router.patch("/shops/:shopId/cod", authorize("payment.manage"), validateId("shopId"), validate(v.codValidator), payments.setShopCod); // sirf cash on delivery chalu / band
 router.post("/shops/:shopId/settings/test-gateway", authorize("payment.manage"), validateId("shopId"), validate(v.shopGatewayTestValidator), payments.testShopGateway);
 
 // Paisa lene ke khate (UPI / bank / cash counter) + account-wise hisaab
@@ -28,18 +30,20 @@ router.get("/accounts", authorize("payment.view"), validate(v.accountsQuery, "qu
 router.post("/shops/:shopId/accounts", authorize("payment.manage"), validateId("shopId"), validate(v.accountCreateValidator), payments.createAccount);
 router.patch("/accounts/:id", authorize("payment.manage"), validateId(), validate(v.accountUpdateValidator), payments.updateAccount);
 router.delete("/accounts/:id", authorize("payment.manage"), validateId(), payments.removeAccount);
-router.get("/", authorize("payment.view"), validate(v.listQuery, "query"), payments.list);
+router.get("/", customerFeature("collections"), authorize("payment.view"), validate(v.listQuery, "query"), payments.list);
 router.get("/order/:orderId", authorize("payment.view"), validateId("orderId"), payments.forOrder);
 router.post("/", authorize("payment.manage"), validate(v.recordValidator), payments.record);
 
-router.post("/online", authorize("order.create"), validate(v.onlineStartValidator), payments.onlineStart);
-router.post("/online/verify", authorize("order.create"), validate(v.onlineVerifyValidator), payments.onlineVerify);
-router.post("/online/mock-complete", authorize("order.create"), validate(v.mockValidator), payments.mockComplete);
+// Online: customer apna order; counter (POS) par shop ka staff grahak ke liye (service: apni shop ke order hi)
+const payOnline = authorizeAny("order.create", "payment.manage");
+router.post("/online", payOnline, validate(v.onlineStartValidator), payments.onlineStart);
+router.post("/online/verify", payOnline, validate(v.onlineVerifyValidator), payments.onlineVerify);
+router.post("/online/mock-complete", payOnline, validate(v.mockValidator), payments.mockComplete);
 
 router.get("/:id", authorize("payment.view"), validateId(), payments.get);
 router.get("/:id/receipt", authorize("payment.view"), validateId(), payments.receipt);
 router.get("/:id/webhook-events", authorize("payment.manage"), validateId(), payments.webhookEvents);
 router.post("/:id/refund", authorize("payment.manage"), validateId(), validate(v.refundValidator), payments.refund);
-router.post("/:id/fail", authorize("order.create"), validateId(), validate(v.failValidator), payments.onlineFail);
+router.post("/:id/fail", payOnline, validateId(), validate(v.failValidator), payments.onlineFail);
 
 export default router;

@@ -33,6 +33,8 @@ export const EVENTS = {
   "delivery.status": { category: "delivery", vars: ["orderNumber", "reason"], sample: { orderNumber: "AQ-1024", reason: "CUSTOMER_UNAVAILABLE" } },
   "delivery.failed": { category: "delivery", vars: ["orderNumber", "partnerName", "reason"], sample: { orderNumber: "AQ-1024", partnerName: "Suresh", reason: "WRONG_ADDRESS" } },
 
+  "stock.expiring": { category: "general", vars: ["count", "days", "products"], sample: { count: 3, days: 15, products: "Imidacloprid 250 ml, Cotton Seed 450 g" } },
+  "stock.expired": { category: "general", vars: ["count", "products"], sample: { count: 2, products: "Imidacloprid 250 ml" } },
   "platform.announcement": { category: "general", vars: ["title", "message"], sample: { title: "Kharif season sale", message: "New stock of seeds has arrived." } },
   "shop.status": { category: "general", vars: ["shopName", "status", "reason"], sample: { shopName: "Kisan Kendra", status: "suspended", reason: "KYC documents pending" } },
   "complaint.new": { category: "general", vars: ["number", "subject", "customerName"], sample: { number: "CMP-00012", subject: "Wrong pack delivered", customerName: "Ramesh Patil" } },
@@ -47,6 +49,18 @@ export const EVENTS = {
 const ALL_EXTERNAL = ["EMAIL", "SMS", "WHATSAPP"];
 
 export const TEMPLATES = {
+  // ---------- stock (batch expiry) ----------
+  "stock.expiring": {
+    channels: ["IN_APP"],
+    en: { title: "Batches expiring within {days} days: {count}", body: "{products}. Sell these first or return them to the supplier." },
+    hi: { title: "{days} दिन में एक्सपायर होने वाले बैच: {count}", body: "{products}। इन्हें पहले बेचें या सप्लायर को लौटाएँ।" },
+  },
+  "stock.expired": {
+    channels: ["IN_APP"],
+    en: { title: "Expired batches: {count}", body: "{products}. Their sale is blocked. Remove them from the shelf and from stock." },
+    hi: { title: "एक्सपायर हो चुके बैच: {count}", body: "{products}। इनकी बिक्री बंद है। इन्हें शेल्फ और स्टॉक से हटाएँ।" },
+  },
+
   // ---------- suraksha ----------
   "auth.otp": {
     channels: ALL_EXTERNAL, // login abhi email se; SMS / WhatsApp OTP aaye to template taiyaar

@@ -9,7 +9,9 @@ import { reportScope, shopFilter, istDate, istRange, periodSql, periodKeys, mone
 //   order lines        = order_items (taxable = GST ke bina, discount ke baad)
 //   asli kharid ka daam = COST_CTE: shop + pack ka weighted average (aaye maal ki maatra x PO line ka taxable / maatra),
 //                         period ke aakhri din tak aaya maal. Jis pack ka koi purchase nahi -> "kharid ka daam nahi" (alag dikhta).
-//   refund             = payments (type refund, SUCCESS) us din ka; P&L mein GST ke bina hissa (order ke anupaat se)
+//   refund             = payments (type refund, SUCCESS) us din ka + maal wapsi jo order ke baaki se ghati (paisa nahi lauta);
+//                         P&L mein GST ke bina hissa (order ke anupaat se)
+//   wapas aaya maal    = stock mein lauta (RESTOCKED) uski lagat P&L ki lagat se ghatti hai, wapsi ke din
 
 const query = (sql, replacements) => sequelize.query(sql, { replacements, type: QueryTypes.SELECT });
 
@@ -49,11 +51,14 @@ const salesRows = async (scope, f) => {
       r
     ),
     query(
-      `SELECT ${periodSql("pm.payment_date", f.groupBy)} AS period, SUM(pm.amount) AS refunds,
-              SUM(pm.amount * (o.grand_total - o.gst_total) / NULLIF(o.grand_total, 0)) AS refunds_ex_gst
-       FROM payments pm JOIN orders o ON o.id = pm.order_id
-       WHERE pm.type = 'refund' AND pm.status = 'SUCCESS' AND pm.payment_date BETWEEN :from AND :to${shopFilter(scope, "pm.shop_id")}
-       GROUP BY 1`,
+      `SELECT x.period, SUM(x.amount) AS refunds, SUM(x.ex_gst) AS refunds_ex_gst FROM (
+         SELECT ${periodSql("pm.payment_date", f.groupBy)} AS period, pm.amount, pm.amount * (o.grand_total - o.gst_total) / NULLIF(o.grand_total, 0) AS ex_gst
+         FROM payments pm JOIN orders o ON o.id = pm.order_id
+         WHERE pm.type = 'refund' AND pm.status = 'SUCCESS' AND pm.payment_date BETWEEN :from AND :to${shopFilter(scope, "pm.shop_id")}
+         UNION ALL
+         SELECT ${periodSql("sr.return_date", f.groupBy)}, sr.due_adjusted, sr.due_adjusted * sr.taxable_total / NULLIF(sr.total_amount, 0)
+         FROM sales_returns sr WHERE sr.due_adjusted > 0 AND sr.return_date BETWEEN :from AND :to${shopFilter(scope, "sr.shop_id")}
+       ) x GROUP BY 1`,
       r
     ),
   ]);
@@ -225,7 +230,7 @@ export const categorySalesReport = async (actor, f) => {
 export const profitLossReport = async (actor, f) => {
   const scope = await reportScope(actor, f.shopId);
   const r = base(scope, f);
-  const [sales, cogsRows, expenseRows, expenseCats] = await Promise.all([
+  const [sales, cogsRows, expenseRows, expenseCats, restocked] = await Promise.all([
     salesRows(scope, f),
     query(
       `WITH ${COST_CTE}, ${LINES_CTE(scope)}
@@ -236,13 +241,21 @@ export const profitLossReport = async (actor, f) => {
     ),
     query(`SELECT ${periodSql("e.expense_date", f.groupBy)} AS period, SUM(e.amount) AS amount FROM expenses e WHERE e.deleted_at IS NULL AND e.expense_date BETWEEN :from AND :to${shopFilter(scope, "e.shop_id")} GROUP BY 1`, r),
     query(`SELECT e.category, SUM(e.amount) AS amount, COUNT(*)::int AS count FROM expenses e WHERE e.deleted_at IS NULL AND e.expense_date BETWEEN :from AND :to${shopFilter(scope, "e.shop_id")} GROUP BY 1 ORDER BY 2 DESC`, r),
+    query(
+      `WITH ${COST_CTE}
+       SELECT ${periodSql("sr.return_date", f.groupBy)} AS period, SUM(i.quantity * c.unit_cost) AS cost
+       FROM sales_return_items i JOIN sales_returns sr ON sr.id = i.sales_return_id JOIN cost c ON c.shop_id = sr.shop_id AND c.variant_id = i.variant_id
+       WHERE i.stock_result = 'RESTOCKED' AND sr.return_date BETWEEN :from AND :to${shopFilter(scope, "sr.shop_id")} GROUP BY 1`,
+      r
+    ),
   ]);
+  const byRestock = new Map(restocked.map((x) => [x.period, Number(x.cost)]));
   const byC = new Map(cogsRows.map((x) => [x.period, x]));
   const byE = new Map(expenseRows.map((x) => [x.period, x]));
   const rows = sales.map((s) => {
     const revenue = money(s.total - s.gst); // GST ke bina bikri (delivery charge samet)
     const netRevenue = money(revenue - s.refundsExGst);
-    const cogs = money(byC.get(s.period)?.cogs);
+    const cogs = money(Number(byC.get(s.period)?.cogs || 0) - (byRestock.get(s.period) || 0));
     const grossProfit = money(netRevenue - cogs);
     const expenses = money(byE.get(s.period)?.amount);
     return { period: s.period, revenue, refunds: s.refundsExGst, netRevenue, cogs, grossProfit, expenses, netProfit: money(grossProfit - expenses), uncostedRevenue: money(byC.get(s.period)?.uncosted) };

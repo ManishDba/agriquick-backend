@@ -7,8 +7,12 @@ import { isFeatureEnabled, isFeatureEnvEnabled } from "../config/features.js";
 // Super admin runtime par band kare (platform settings) to route laga rehta hai par 404 MODULE_DISABLED.
 // Naya module = modules/index.js mein ek line. server.js chhune ki zaroorat nahi.
 
-const gate = (mod) => (req, res, next) =>
-  mod.alwaysEnabled || isFeatureEnabled(mod.name) ? next() : next(new AppError("This feature is turned off", 404, { code: "MODULE_DISABLED" }));
+// Shop-wise switch: yahan sirf naam likhte hain; user pata chalne par authenticate jaanchta hai (assertShopModule).
+
+const gate = (mod) => (req, res, next) => {
+  if (!mod.alwaysEnabled) req.moduleName = mod.name;
+  return mod.alwaysEnabled || isFeatureEnabled(mod.name) ? next() : next(new AppError("This feature is turned off", 404, { code: "MODULE_DISABLED" }));
+};
 
 export const loadModules = (app) => {
   const mounted = [];
@@ -25,6 +29,6 @@ export const loadModules = (app) => {
   }
 
   console.log(`[modules] enabled: ${mounted.map((m) => m.name).join(", ")}`);
-  // Abhi chalu (runtime switch samet) - /api/modules
-  return () => mounted.filter((m) => m.alwaysEnabled || isFeatureEnabled(m.name)).map((m) => m.name);
+  // Abhi chalu (runtime switch + shop ko diye hue) - /api/modules. shopId null = platform admin (sab)
+  return (shopId = null) => mounted.filter((m) => m.alwaysEnabled || isFeatureEnabled(m.name, shopId)).map((m) => m.name);
 };

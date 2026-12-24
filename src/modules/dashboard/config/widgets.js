@@ -40,7 +40,7 @@ export const WIDGETS = {
     { key: "activeOrders", size: "md", feature: "orders" },
     { key: "pendingPayments", size: "md", feature: "collections" },
     { key: "recentOrders", size: "lg", range: true, feature: "orders" },
-    { key: "wishlist", size: "lg", feature: "cart", permission: "cart.manage" },
+    { key: "wishlist", size: "lg", feature: "cart", customerKey: "wishlist", permission: "cart.manage" },
   ],
   delivery: [
     { key: "availability", size: "md", feature: "delivery" },

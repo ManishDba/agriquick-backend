@@ -19,7 +19,7 @@ const Invoice = sequelize.define(
     sequence: { type: DataTypes.INTEGER, allowNull: false },
     shopId: { type: DataTypes.INTEGER, allowNull: false },
     orderId: { type: DataTypes.INTEGER, allowNull: false },
-    customerId: { type: DataTypes.INTEGER, allowNull: false },
+    customerId: { type: DataTypes.INTEGER }, // khaali: counter ka grahak bina app account
     status: { type: DataTypes.ENUM(...INVOICE_STATUSES), allowNull: false, defaultValue: "ISSUED" },
     invoiceDate: { type: DataTypes.DATEONLY, allowNull: false },
     orderNumber: { type: DataTypes.STRING(20), allowNull: false },

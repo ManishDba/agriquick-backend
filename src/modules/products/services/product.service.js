@@ -177,6 +177,42 @@ const autoSku = async (name, variant, unit, shopId, productId, taken, transactio
   }
 };
 
+/**
+ * Barcode is shop ke liye akela ho: global catalog + shop ke apne product + shop ke jode hue barcode.
+ * Ek saath do log wahi barcode daalein: us barcode par transaction LOCK (doosra pehle ka nateeja dekhta hai).
+ */
+const barcodeTaken = async (barcode, { shopId, productId = null, variantId = null }, transaction) => {
+  await sequelize.query("SELECT pg_advisory_xact_lock(hashtext(:key))", { replacements: { key: `barcode:${barcode}` }, transaction });
+  const clash = await ProductVariant.findOne({
+    where: { barcode, ...scopeWhere(shopId), ...(productId ? { productId: { [Op.ne]: productId } } : {}), ...(variantId ? { id: { [Op.ne]: variantId } } : {}) },
+    attributes: ["id"],
+    transaction,
+  });
+  if (clash) return true;
+  const linked = await VariantShopPrice.findOne({
+    where: { barcode, ...(shopId === null ? {} : { shopId }), ...(variantId ? { variantId: { [Op.ne]: variantId } } : {}) },
+    include: [{ model: ProductVariant, as: "variant", attributes: ["productId"], required: true, ...(productId ? { where: { productId: { [Op.ne]: productId } } } : {}) }],
+    transaction,
+  });
+  return Boolean(linked);
+};
+
+/**
+ * Counter (POS): scan hua anjaana barcode is shop ke ek pack se jodo.
+ * Shop ka apna product -> product par; global product -> sirf is shop ke liye (catalog nahi badalta).
+ */
+export const linkBarcode = async (shopId, variantId, barcode) =>
+  sequelize.transaction(async (transaction) => {
+    const variant = await ProductVariant.findByPk(variantId, { include: [{ model: Product, as: "product", attributes: ["id", "shopId"] }], transaction });
+    if (!variant || (variant.product.shopId !== null && variant.product.shopId !== shopId)) throw new AppError("Product pack not found", 404, { code: "VARIANT_NOT_FOUND" });
+    if (await barcodeTaken(barcode, { shopId, variantId }, transaction)) throw fieldError(409, "BARCODE_TAKEN", "barcode");
+    if (variant.product.shopId !== null) await variant.update({ barcode }, { transaction });
+    else {
+      const [row] = await VariantShopPrice.findOrCreate({ where: { variantId, shopId }, defaults: { variantId, shopId }, transaction });
+      await row.update({ barcode }, { transaction });
+    }
+  });
+
 /** Har variant ka SKU (khaali ho to bana do) aur barcode is shop scope mein akela ho */
 const prepareVariants = async (variants, { name, unit, shopId, productId }, transaction) => {
   const taken = new Set(variants.map((v) => v.sku).filter(Boolean));
@@ -188,12 +224,7 @@ const prepareVariants = async (variants, { name, unit, shopId, productId }, tran
       throw fieldError(409, "SKU_TAKEN", `variants.${i}.sku`);
     }
     if (v.barcode) {
-      const clash = await ProductVariant.findOne({
-        where: { barcode: v.barcode, ...scopeWhere(shopId), ...(productId ? { productId: { [Op.ne]: productId } } : {}) },
-        attributes: ["id"],
-        transaction,
-      });
-      if (clash) throw fieldError(409, "BARCODE_TAKEN", `variants.${i}.barcode`);
+      if (await barcodeTaken(v.barcode, { shopId, productId }, transaction)) throw fieldError(409, "BARCODE_TAKEN", `variants.${i}.barcode`);
     }
   }
   return variants;

@@ -1,6 +1,6 @@
 import router from "./routes/khata.routes.js";
 import { KhataAccount, KhataEntry } from "./models/index.js";
-import { recordFromPayment, loadAccountViews } from "./services/khata.service.js";
+import { recordFromPayment, loadAccountViews, canCreditOrder } from "./services/khata.service.js";
 import { onPaymentSuccess } from "../payments/index.js";
 import { isFeatureEnabled } from "../../config/features.js";
 
@@ -12,7 +12,8 @@ onPaymentSuccess(async (payload, options) => {
 });
 
 // Dues / reminders: loadAccountViews(where) -> khate + balance (FIFO due/overdue)
-export { KhataAccount, KhataEntry, loadAccountViews };
+// Returns: canCreditOrder(order) -> wapsi ka paisa khate mein jama ho sakta hai?
+export { KhataAccount, KhataEntry, loadAccountViews, canCreditOrder };
 
 export default {
   name: "khata",

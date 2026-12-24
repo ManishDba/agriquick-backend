@@ -14,7 +14,10 @@ const Order = sequelize.define(
     id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
     orderNumber: { type: DataTypes.STRING(20), allowNull: false, unique: true }, // AQ-00012
     shopId: { type: DataTypes.INTEGER, allowNull: false },
-    customerId: { type: DataTypes.INTEGER, allowNull: false },
+    customerId: { type: DataTypes.INTEGER }, // khaali: counter ka grahak jiska app account nahi
+    channel: { type: DataTypes.STRING(10), allowNull: false, defaultValue: "online" }, // ORDER_CHANNELS
+    khataAccountId: { type: DataTypes.INTEGER }, // counter: chuna hua khata (udhaar isi mein)
+    createdBy: { type: DataTypes.INTEGER }, // counter: kisne bill banaya
     requestId: { type: DataTypes.STRING(64) },
     status: { type: DataTypes.ENUM(...ORDER_STATUSES), allowNull: false, defaultValue: "PENDING" },
     fulfillment: { type: DataTypes.ENUM(...FULFILLMENT_TYPES), allowNull: false },
@@ -35,6 +38,7 @@ const Order = sequelize.define(
     gstTotal: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 },
     deliveryCharge: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0 },
     grandTotal: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 },
+    returnTotal: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 }, // wapas aaye maal ki keemat (returns module); baaki = grandTotal - returnTotal - amountPaid
     stockDeducted: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     deliveredAt: { type: DataTypes.DATE },
     cancelledAt: { type: DataTypes.DATE },
@@ -48,6 +52,8 @@ const Order = sequelize.define(
     underscored: true,
     indexes: [
       { unique: true, fields: ["customer_id", "request_id"] },
+      // Counter bill: wahi requestId dobara = wahi bill (customerId khaali ho tab bhi)
+      { unique: true, name: "orders_shop_pos_request_unique", fields: ["shop_id", "request_id"], where: { channel: "pos" } },
       { fields: ["shop_id", "status"] },
       { fields: ["shop_id", "created_at"] },
       { fields: ["customer_id", "created_at"] },

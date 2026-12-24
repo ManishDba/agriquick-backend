@@ -55,6 +55,11 @@ export const makeRazorpay = (creds = env) => ({
     const data = await call(creds, `/payments/${encodeURIComponent(gatewayPaymentId)}/refund`, { amount: Math.round(amount * 100) });
     return { gatewayRefundId: data.id, status: data.status === "processed" ? "SUCCESS" : "PENDING" };
   },
+  /** Refund ki abhi ki haalat (webhook na aaya ho to) */
+  fetchRefund: async (gatewayRefundId) => {
+    const data = await call(creds, `/refunds/${encodeURIComponent(gatewayRefundId)}`, null, "GET");
+    return { status: data.status === "processed" ? "SUCCESS" : data.status === "failed" ? "FAILED" : "PENDING" };
+  },
   /** Keys sahi? (paisa nahi chalta: sirf payments ki list padho) */
   test: async () => {
     const { keyId, keySecret } = creds();

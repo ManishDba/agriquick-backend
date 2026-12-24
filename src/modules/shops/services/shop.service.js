@@ -5,6 +5,7 @@ import { User, Role, Permission, isPlatform, assertPlatform, canAccessShop } fro
 import { saveImage, removeFile } from "../../../core/storage.js";
 import { uniqueSlug } from "../../../core/slug.js";
 import AppError from "../../../core/AppError.js";
+import { CUSTOMER_FEATURES, isFeatureEnabled, setShopFeatures } from "../../../config/features.js";
 
 // Shops:
 //   platform (SUPER_ADMIN) -> saari shops: banana, badalna, chalu/band
@@ -182,6 +183,33 @@ export const setShopStatus = async (actor, id, { status, reason = null }) => {
   await shop.update({ status, statusReason: status === "active" ? null : reason, statusChangedAt: new Date(), statusChangedBy: actor.id });
   for (const listener of statusListeners) await listener({ shop, status, reason, actor });
   return getShop(actor, shop.id);
+};
+
+// ---------- shop ke switch (modules + grahak ka app) ----------
+/** DB -> memory (config/features.js). Badalne par turant, aur platform module har minute (kai servers ek jaise) */
+export const loadShopFeatures = async () => setShopFeatures(await Shop.findAll({ attributes: ["id", "modulesOff", "customerHidden"], raw: true }));
+
+const customerApp = (shop) => ({
+  shop: { id: shop.id, name: shop.name },
+  items: Object.entries(CUSTOMER_FEATURES).map(([key, module]) => ({ key, visible: !shop.customerHidden.includes(key), available: isFeatureEnabled(module, shop.id) })),
+});
+
+/** Grahak ko app mein kya dikhta hai. available false = wo module hi is shop ko nahi mila */
+export const getCustomerApp = async (actor, id) => customerApp(await findAccessibleShop(actor, id));
+
+export const setCustomerFeature = async (actor, id, key, visible) => {
+  if (!Object.hasOwn(CUSTOMER_FEATURES, key)) throw new AppError("Setting not found", 404, { code: "SETTING_NOT_FOUND" });
+  await findAccessibleShop(actor, id);
+  // Row par lock: ek saath do toggle -> dono bachein
+  const shop = await sequelize.transaction(async (transaction) => {
+    const row = await Shop.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
+    const hidden = new Set(row.customerHidden);
+    if (visible) hidden.delete(key);
+    else hidden.add(key);
+    return row.update({ customerHidden: [...hidden].sort() }, { transaction });
+  });
+  await loadShopFeatures();
+  return customerApp(shop);
 };
 
 // Doosre modules (notifications): onShopStatusChange(async ({ shop, status, reason, actor }) => {})

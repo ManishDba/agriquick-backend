@@ -1,5 +1,7 @@
 // Purchase validators: (data) => { value, errors }   errors = { field: "CODE" } / { "items.2.quantity": "CODE" }
 import { str, optionalId, isId, pageParams, parseAmount, parseQuantity, parseDate, today } from "../../../core/validation.js";
+import { readBatch } from "../../inventory/index.js";
+import { todayInIndia } from "../../invoices/services/invoiceMath.js";
 import { GST_RATES } from "../../products/config/product.options.js";
 import { PO_STATUSES, PAYMENT_STATUSES, PAYMENT_METHODS, LIMITS } from "../config/purchase.options.js";
 
@@ -88,7 +90,32 @@ export const createPurchaseValidator = (data) => {
 
 export const updatePurchaseValidator = (data) => readPurchase(data, { partial: true });
 
-/** Maal aaya: har line ka aaj ka maatra (0 = is baar nahi) */
+/** Ek line ke batches: [{ batchNumber, mfgDate?, expiryDate?, sellingPrice?, quantity }]; jod = line ki maatra */
+const readBatches = (raw, i, quantity, errors) => {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > 20) {
+    errors[`items.${i}.batches`] = "BATCH_INVALID";
+    return [];
+  }
+  const seen = new Set();
+  const batches = raw.map((b, j) => {
+    const own = {};
+    const { purchasePrice, ...value } = readBatch(b && typeof b === "object" ? b : {}, own); // eslint-disable-line no-unused-vars -- kharid daam PO se
+    value.quantity = parseQuantity(b?.quantity);
+    if (!value.quantity) own.quantity = "QUANTITY_INVALID";
+    if (value.expiryDate && value.expiryDate < todayInIndia()) own.expiryDate = "BATCH_ALREADY_EXPIRED"; // khatam maal lena nahi
+    const key = (value.batchNumber || "").toLowerCase();
+    if (key && seen.has(key)) own.batchNumber = "BATCH_DUPLICATE";
+    seen.add(key);
+    for (const [field, code] of Object.entries(own)) errors[`items.${i}.batches.${j}.${field}`] = code;
+    return value;
+  });
+  const total = Math.round(batches.reduce((s, b) => s + (b.quantity || 0), 0) * 1000) / 1000;
+  if (batches.length && quantity !== null && total !== quantity) errors[`items.${i}.quantity`] = "BATCH_TOTAL_MISMATCH";
+  return batches;
+};
+
+/** Maal aaya: har line ka aaj ka maatra (0 = is baar nahi) + marzi se batches */
 export const receiveValidator = (data) => {
   const errors = {};
   const receivedDate = readDate(data.receivedDate, "receivedDate", errors, today());
@@ -103,7 +130,11 @@ export const receiveValidator = (data) => {
       if (!isId(itemId)) errors[`items.${i}.itemId`] = "ITEM_INVALID";
       const quantity = parseQuantity(it.quantity === "" ? 0 : it.quantity);
       if (quantity === null) errors[`items.${i}.quantity`] = "QUANTITY_INVALID";
-      return { itemId, quantity };
+      return { itemId, quantity, batches: quantity === 0 ? [] : readBatches(it.batches, i, quantity, errors) };
+    });
+    const ids = items.map((it) => it.itemId);
+    ids.forEach((id, i) => {
+      if (isId(id) && ids.indexOf(id) !== i) errors[`items.${i}.itemId`] = "ITEM_DUPLICATE"; // ek line ek hi baar (kai batch -> batches)
     });
     if (!errors.items && !Object.keys(errors).length && items.every((i) => i.quantity === 0)) errors.items = "NOTHING_TO_RECEIVE";
   }

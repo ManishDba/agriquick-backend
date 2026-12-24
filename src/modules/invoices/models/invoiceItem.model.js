@@ -12,6 +12,7 @@ const InvoiceItem = sequelize.define(
     productName: { type: DataTypes.STRING(200), allowNull: false },
     variantName: { type: DataTypes.STRING(60), allowNull: false },
     sku: { type: DataTypes.STRING(50) },
+    batches: { type: DataTypes.JSONB }, // counter bill: [{ batchNumber, expiryDate, quantity }] (bill par chhapta hai)
     quantity: { type: DataTypes.INTEGER, allowNull: false },
     unitPrice: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
     taxInclusive: { type: DataTypes.BOOLEAN, allowNull: false },

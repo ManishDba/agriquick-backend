@@ -5,7 +5,7 @@ import { Order, OrderItem, OrderStatusHistory, CustomerAddress } from "../models
 import { Shop } from "../../shops/index.js";
 import { User, isPlatform } from "../../authentication/index.js";
 import { CartItem, assertCartReady, resolveShoppingShop, saleLine } from "../../cart/index.js";
-import { reserveStock, releaseStock, applyStockMovement } from "../../inventory/index.js";
+import { reserveStock, releaseStock, applyStockMovement, returnReferenceStock } from "../../inventory/index.js";
 import { emitOrderStatusChange, emitOrderPlaced } from "./orderEvents.js";
 import { NEXT_STATUS, CUSTOMER_CANCEL, DISCOUNT_STATUSES, STOCK_OUT_STATUSES, ORDER_STATUSES, deliveryCharge } from "../config/order.options.js";
 import { assertCheckoutMethod } from "../../payments/services/shopPaymentConfig.js"; // halka module (import ka chakkar nahi)
@@ -57,7 +57,7 @@ const allocateDiscount = (lines, discount) => {
 };
 
 /** Lines (unitPrice, quantity, gstRate, taxInclusive) + discount -> line amounts + order totals */
-const calcOrder = (lines, { discount = 0, charge = 0 }) => {
+export const calcOrder = (lines, { discount = 0, charge = 0 }) => {
   const shares = allocateDiscount(lines, discount);
   const amounts = lines.map((l, i) => {
     const c = saleLine({ price: l.unitPrice, quantity: l.quantity, gstRate: Number(l.gstRate), taxInclusive: l.taxInclusive, discount: shares[i] });
@@ -90,25 +90,31 @@ const fullInclude = [
   { model: User, as: "deliveryPartner", attributes: ["id", "name", "phone"] },
 ];
 
+/** Agle status. Counter bill haath se aage nahi badhta (paisa poora hote hi khud poora hota hai): sirf radd */
+const nextFor = (o) => NEXT_STATUS[o.fulfillment][o.status].filter((s) => o.channel !== "pos" || (s === "CANCELLED" && o.status === "PENDING"));
+const canDiscount = (o) => o.channel !== "pos" && DISCOUNT_STATUSES.includes(o.status); // counter: chhoot bill banate waqt
+
 const actionsFor = (actor, o) => {
   const manager = isManager(actor);
-  const next = NEXT_STATUS[o.fulfillment][o.status];
+  const next = nextFor(o);
   return {
     next: manager ? next.filter((s) => s !== "CANCELLED") : [],
     cancel: money(o.amountPaid) <= 0 && (manager ? next.includes("CANCELLED") : o.customerId === actor.id && CUSTOMER_CANCEL.includes(o.status)),
-    discount: manager && DISCOUNT_STATUSES.includes(o.status),
+    discount: manager && canDiscount(o),
   };
 };
 
 const serialize = (actor, o) => ({
   id: o.id,
   orderNumber: o.orderNumber,
+  channel: o.channel,
   status: o.status,
   fulfillment: o.fulfillment,
   paymentMethod: o.paymentMethod,
   paymentStatus: o.paymentStatus,
   amountPaid: money(o.amountPaid),
-  amountDue: Math.max(0, money(o.grandTotal - o.amountPaid)),
+  returnTotal: money(o.returnTotal), // wapas aaya maal
+  amountDue: Math.max(0, money(o.grandTotal - o.returnTotal - o.amountPaid)),
   shop: o.shop ? { id: o.shop.id, name: o.shop.name, phone: o.shop.phone, city: o.shop.city } : null,
   customer: o.customer ? { id: o.customer.id, name: o.customer.name, email: o.customer.email, phone: o.customer.phone } : null,
   contactName: o.contactName,
@@ -136,6 +142,7 @@ const serialize = (actor, o) => ({
       taxableAmount: money(i.taxableAmount),
       gstAmount: money(i.gstAmount),
       lineTotal: money(i.lineTotal),
+      batches: i.batches || [],
     })),
   totals: {
     itemCount: o.itemCount,
@@ -296,7 +303,7 @@ const releaseReserved = async (order, transaction) => {
 const deductStock = async (order, actor, transaction) => {
   for (const item of await stockLines(order, transaction)) {
     await releaseStock({ shopId: order.shopId, variantId: item.variantId, quantity: item.quantity }, { transaction });
-    await applyStockMovement(
+    const { batches } = await applyStockMovement(
       {
         shopId: order.shopId,
         variantId: item.variantId,
@@ -310,6 +317,7 @@ const deductStock = async (order, actor, transaction) => {
       },
       { transaction }
     );
+    await item.update({ batches: batches.filter((b) => b.batchId) }, { transaction }); // kaunsa batch gaya (FEFO)
   }
 };
 
@@ -318,6 +326,11 @@ const cancelInside = async (order, actor, reason, transaction) => {
     throw new AppError("Refund the payments before cancelling", 409, { code: "ORDER_PAID", params: { amount: money(order.amountPaid) } });
   }
   if (!order.stockDeducted) await releaseReserved(order, transaction);
+  else if (order.channel === "pos") {
+    // Counter bill (paisa aane se pehle radd): maal usi batch mein wapas
+    await returnReferenceStock({ shopId: order.shopId, referenceType: "order", referenceId: order.id, reason: "sale_cancelled", note: order.orderNumber, userId: actor.id }, { transaction });
+    await order.update({ stockDeducted: false }, { transaction });
+  }
   const from = order.status;
   await logStatus(order, "CANCELLED", actor, reason, transaction);
   await order.update({ status: "CANCELLED", cancelledAt: new Date(), cancelReason: reason, cancelledBy: actor.id }, { transaction });
@@ -330,7 +343,7 @@ export const changeStatus = async (actor, id, { status, note }) => {
   if (!isManager(actor)) throw notFound();
   await sequelize.transaction(async (transaction) => {
     const order = await findAccessible(actor, id, { transaction, lock: true });
-    const allowed = NEXT_STATUS[order.fulfillment][order.status];
+    const allowed = nextFor(order);
     if (!allowed.includes(status)) {
       throw new AppError("This status change is not allowed", 409, { code: "STATUS_CHANGE_NOT_ALLOWED", params: { from: order.status, to: status } });
     }
@@ -341,7 +354,7 @@ export const changeStatus = async (actor, id, { status, note }) => {
 };
 
 /** Status lagao (shop / delivery partner dono isi se): maal nikla to stock bikri (ek baar), itihaas, event */
-const applyStatus = async (order, status, actor, note, transaction) => {
+export const applyStatus = async (order, status, actor, note, transaction) => {
   const changes = { status };
   if (STOCK_OUT_STATUSES.includes(status) && !order.stockDeducted) {
     await deductStock(order, actor, transaction);
@@ -385,10 +398,11 @@ export const deliveryFailedReturn = async (actor, id, { note }, { transaction })
     throw new AppError("This status change is not allowed", 409, { code: "STATUS_CHANGE_NOT_ALLOWED", params: { from: order.status, to: "READY" } });
   }
   if (order.stockDeducted) {
+    // Usi batch mein wapas. force: beech mein batch expire ho gaya ho tab bhi fail darj ho (dobara bhejna tab rukega)
+    await returnReferenceStock({ shopId: order.shopId, referenceType: "order", referenceId: order.id, reason: "delivery_failed", note: order.orderNumber, userId: actor.id }, { transaction });
     for (const item of await stockLines(order, transaction)) {
-      const line = { shopId: order.shopId, variantId: item.variantId, quantity: item.quantity };
-      await applyStockMovement({ ...line, type: "add", reason: "delivery_failed", note: order.orderNumber, referenceType: "order", referenceId: order.id, userId: actor.id }, { transaction });
-      await reserveStock(line, { transaction });
+      await reserveStock({ shopId: order.shopId, variantId: item.variantId, quantity: item.quantity }, { transaction, force: true });
+      await item.update({ batches: null }, { transaction });
     }
   }
   const from = order.status;
@@ -402,7 +416,7 @@ export const cancelOrder = async (actor, id, { reason }) => {
   await sequelize.transaction(async (transaction) => {
     const order = await findAccessible(actor, id, { transaction, lock: true });
     const allowed = isManager(actor)
-      ? NEXT_STATUS[order.fulfillment][order.status].includes("CANCELLED")
+      ? nextFor(order).includes("CANCELLED")
       : order.customerId === actor.id && CUSTOMER_CANCEL.includes(order.status);
     if (!allowed) throw new AppError("This order can no longer be cancelled", 409, { code: "ORDER_CANCEL_NOT_ALLOWED", params: { status: order.status } });
     await cancelInside(order, actor, reason, transaction);
@@ -415,7 +429,7 @@ export const setDiscount = async (actor, id, { discount }) => {
   if (!isManager(actor)) throw notFound();
   await sequelize.transaction(async (transaction) => {
     const order = await findAccessible(actor, id, { transaction, lock: true });
-    if (!DISCOUNT_STATUSES.includes(order.status)) {
+    if (!canDiscount(order)) {
       throw new AppError("Discount can only change before processing", 409, { code: "DISCOUNT_NOT_ALLOWED", params: { status: order.status } });
     }
     if (discount > money(order.subtotal)) {
@@ -472,6 +486,7 @@ export const listOrders = async (actor, { search, status, fulfillment, paymentSt
     orders: rows.map((o) => ({
       id: o.id,
       orderNumber: o.orderNumber,
+      channel: o.channel,
       status: o.status,
       fulfillment: o.fulfillment,
       paymentMethod: o.paymentMethod,

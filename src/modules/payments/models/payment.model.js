@@ -21,7 +21,7 @@ const Payment = sequelize.define(
     type: { type: DataTypes.ENUM(...RECORD_TYPES), allowNull: false, defaultValue: "payment" },
     orderId: { type: DataTypes.INTEGER, allowNull: false },
     shopId: { type: DataTypes.INTEGER, allowNull: false },
-    customerId: { type: DataTypes.INTEGER, allowNull: false },
+    customerId: { type: DataTypes.INTEGER }, // khaali: counter ka grahak bina app account
     method: { type: DataTypes.ENUM(...PAYMENT_METHODS), allowNull: false },
     amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false },
     status: { type: DataTypes.ENUM(...RECORD_STATUSES), allowNull: false, defaultValue: "PENDING" },
@@ -32,6 +32,7 @@ const Payment = sequelize.define(
     gateway: { type: DataTypes.STRING(20) }, // razorpay / mock (sirf ONLINE)
     gatewayOrderId: { type: DataTypes.STRING(100) },
     refundOfId: { type: DataTypes.INTEGER }, // refund kis payment ka
+    salesReturnId: { type: DataTypes.INTEGER }, // refund kis maal wapsi ka (returns module jodta hai)
     failureReason: { type: DataTypes.STRING(500) },
     note: { type: DataTypes.STRING(500) },
     requestId: { type: DataTypes.STRING(64) },
@@ -47,6 +48,7 @@ const Payment = sequelize.define(
       { unique: true, fields: ["gateway_order_id"] },
       { unique: true, fields: ["order_id", "request_id"] },
       { fields: ["order_id"] },
+      { fields: ["sales_return_id"] },
       { fields: ["shop_id", "created_at"] },
       { fields: ["customer_id", "created_at"] },
     ],

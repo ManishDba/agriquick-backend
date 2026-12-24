@@ -3,7 +3,25 @@ import { setActor } from "../../../core/requestContext.js";
 import { loadUserContext } from "../services/userContext.service.js";
 import { authConfig } from "../config/auth.config.js";
 import AppError from "../../../core/AppError.js";
+import { isFeatureEnabledFor, customerSees } from "../../../config/features.js";
 import { assertShopActive } from "../services/access.service.js";
+
+/** Module ka switch kis shop se jaanchein: user ki shop, guest: site ki shop; platform admin: null (sab chalu) */
+export const moduleShopId = (req) => (req.user?.role.scope === "platform" ? null : (req.user?.shopId ?? (Number(req.shopId) || null)));
+
+export const isCustomerRequest = (req) => !req.user || req.user.role.scope === "self";
+const turnedOff = () => new AppError("This feature is turned off", 404, { code: "MODULE_DISABLED" });
+
+/** Super admin ne ye module is shop ko diya hai? Grahak: shop ne use dikhaya bhi hai? (req.moduleName: core/moduleLoader) */
+const assertShopModule = (req) => {
+  if (req.moduleName && !isFeatureEnabledFor({ role: req.user?.role, shopId: moduleShopId(req) }, req.moduleName)) throw turnedOff();
+};
+
+/** Route sirf tab jab grahak ko ye cheez dikhti ho (CUSTOMER_FEATURES); staff par asar nahi. authenticate ke BAAD lagao. */
+export const customerFeature = (key) => (req, res, next) => {
+  if (isCustomerRequest(req) && !customerSees(key, moduleShopId(req))) throw turnedOff();
+  next();
+};
 
 const extractToken = (req) => {
   // 1. Browser: httpOnly cookie   2. Mobile app / API: Authorization: Bearer <token>
@@ -46,6 +64,7 @@ export const authenticate = async (req, res, next) => {
     assertShopActive(user); // shop band -> staff ka kaam turant ruke
     req.shopId = String(user.shopId);
   }
+  assertShopModule(req);
 
   next();
 };
@@ -57,5 +76,6 @@ export const optionalAuthenticate = async (req, res, next) => {
   } catch {
     // login nahi / token purana: koi baat nahi
   }
+  assertShopModule(req);
   next();
 };

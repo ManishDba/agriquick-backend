@@ -10,7 +10,12 @@ export const MOVEMENT_REASONS = {
 };
 
 // Sirf system (haath se nahi chuna jaata): delivery fail -> maal dukaan lauta (delivery module)
-export const SYSTEM_REASONS = ["delivery_failed"];
+//   sale_cancelled: counter (POS) bill radd -> maal wapas usi batch mein;  batch_assigned: purane stock ko batch diya (kul wahi)
+export const SYSTEM_REASONS = ["delivery_failed", "sale_cancelled", "batch_assigned"];
+
+// Expiry ki chetavani itne din pehle (bade se chhota). Frontend bhi yahi rakhta hai.
+export const EXPIRY_ALERT_DAYS = [30, 15, 7];
+export const BATCH_STATUSES = ["expired", "d7", "d15", "d30", "ok", "no_expiry"];
 
 export const MOVEMENT_TYPES = Object.keys(MOVEMENT_REASONS);
 export const ALL_REASONS = [...new Set([...Object.values(MOVEMENT_REASONS).flat(), ...SYSTEM_REASONS])];

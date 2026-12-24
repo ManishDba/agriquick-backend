@@ -158,7 +158,7 @@ export const onOrderFinished = async (order, to, actor, transaction) => {
 
 // ---------- bahar bhejne layak ----------
 const include = [
-  { model: Order, as: "order", attributes: ["id", "orderNumber", "status", "contactName", "contactPhone", "deliveryAddress", "grandTotal", "amountPaid", "itemCount", "createdAt"] },
+  { model: Order, as: "order", attributes: ["id", "orderNumber", "status", "contactName", "contactPhone", "deliveryAddress", "grandTotal", "returnTotal", "amountPaid", "itemCount", "createdAt"] },
   { model: User, as: "partner", attributes: ["id", "name", "phone"] },
   { model: User, as: "assigner", attributes: ["id", "name"] },
   { model: User, as: "canceller", attributes: ["id", "name"] },
@@ -175,7 +175,7 @@ const orderSummary = (o) =>
     deliveryAddress: o.deliveryAddress,
     itemCount: o.itemCount,
     grandTotal: money(o.grandTotal),
-    amountDue: Math.max(0, money(Number(o.grandTotal) - Number(o.amountPaid))),
+    amountDue: Math.max(0, money(Number(o.grandTotal) - Number(o.returnTotal) - Number(o.amountPaid))),
     createdAt: o.createdAt,
   };
 
@@ -235,7 +235,7 @@ export const getBoard = async (actor, { shopId }) => {
   const [unassignedOrders, pending, accepted] = await Promise.all([
     Order.findAll({
       where: { ...scope, fulfillment: "delivery", status: ASSIGNABLE_STATUSES, deliveryPartnerId: null },
-      attributes: ["id", "orderNumber", "status", "contactName", "contactPhone", "deliveryAddress", "grandTotal", "amountPaid", "itemCount", "createdAt", "shopId"],
+      attributes: ["id", "orderNumber", "status", "contactName", "contactPhone", "deliveryAddress", "grandTotal", "returnTotal", "amountPaid", "itemCount", "createdAt", "shopId"],
       order: [["createdAt", "ASC"]],
       limit: 100,
     }),

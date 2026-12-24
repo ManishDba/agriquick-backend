@@ -17,6 +17,8 @@ export const DEFAULT_PERMISSIONS = [
   { key: "invoice.manage", group: "invoice", description: "Purane order ka invoice banana" },
   { key: "payment.view", group: "payment", description: "Payments aur receipt dekhna (customer apne, shop admin apni shop ke)" },
   { key: "payment.manage", group: "payment", description: "Payment darj karna (cash, UPI, card, bank, udhaar) aur refund" },
+  { key: "return.view", group: "return", description: "Maal wapsi (sales / purchase return) aur receipt dekhna (apni shop)" },
+  { key: "return.manage", group: "return", description: "Maal wapsi darj karna, refund confirm, wapsi chalu / band (platform sab, shop apni)" },
   { key: "khata.view", group: "khata", description: "Khata (udhar) dekhna aur statement (customer apna, shop admin apni shop ke)" },
   { key: "khata.manage", group: "khata", description: "Khata kholna, udhar / payment / adjustment darj karna" },
   { key: "reminder.send", group: "khata", description: "Baaki paise ke reminder (WhatsApp / SMS / Email) bhejna aur unki settings" },
@@ -80,6 +82,8 @@ export const DEFAULT_ROLES = [
       "invoice.manage",
       "payment.view",
       "payment.manage",
+      "return.view",
+      "return.manage", // sirf apni shop ki wapsi + setting
       "khata.view",
       "khata.manage",
       "reminder.send",

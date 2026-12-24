@@ -1,9 +1,9 @@
 import { Op } from "sequelize";
 import sequelize from "../../../config/db.js";
 import AppError from "../../../core/AppError.js";
-import { isFeatureEnabled, isFeatureEnvEnabled, setFeatureOverrides } from "../../../config/features.js";
+import { isFeatureEnabled, isFeatureEnvEnabled, setFeatureOverrides, shopHasModule, SHOP_MODULES } from "../../../config/features.js";
 import { User, Role } from "../../authentication/models/index.js";
-import { Shop } from "../../shops/index.js";
+import { Shop, loadShopFeatures } from "../../shops/index.js";
 import { AppSetting } from "../../theme/index.js";
 import { sendNotification, NotificationDelivery } from "../../notifications/index.js";
 import { AuditLog } from "../../audit/index.js";
@@ -29,7 +29,10 @@ export const saveGeneral = async (actor, changes) => {
 
 // ---------- modules (runtime switch) ----------
 /** Server start par + har minute: DB se switch padho (kai server hon to bhi sab ek jaise) */
-export const loadModuleOverrides = async () => setFeatureOverrides(await readSetting(KEY.modules));
+export const loadModuleOverrides = async () => {
+  setFeatureOverrides(await readSetting(KEY.modules));
+  await loadShopFeatures();
+};
 
 const allModules = async () => (await import("../../index.js")).default;
 
@@ -55,6 +58,50 @@ export const setModule = async (actor, name, enabled) => {
   await writeSetting(KEY.modules, overrides, actor.id);
   setFeatureOverrides(overrides);
   return listModules();
+};
+
+// ---------- shop ke modules (kis shop ko kya diya) ----------
+const shopModules = (shop) => {
+  const off = new Set(shop.modulesOff);
+  return {
+    shop: { id: shop.id, name: shop.name },
+    modules: Object.entries(SHOP_MODULES).map(([name, requires]) => ({
+      name,
+      on: !off.has(name), // switch
+      platformOn: isFeatureEnabled(name), // sab shops ke liye band ho to yahan se chalu nahi hota
+      enabled: isFeatureEnabled(name) && shopHasModule(name, shop.id, off), // asal mein milta hai
+      needs: requires.filter((m) => !shopHasModule(m, shop.id, off)), // inke band hone se ruka hai
+    })),
+  };
+};
+const findShop = async (id, options) => {
+  const shop = await Shop.findByPk(id, options);
+  if (!shop) throw new AppError("Shop not found", 404, { code: "SHOP_NOT_FOUND" });
+  return shop;
+};
+
+export const getShopModules = async (shopId) => shopModules(await findShop(shopId));
+
+/** Ek module do / wapas lo. Data nahi mitta. Dene par uske zaroori module bhi chalu. */
+export const setShopModule = async (shopId, name, enabled) => {
+  if (!Object.hasOwn(SHOP_MODULES, name)) {
+    const exists = (await allModules()).some((m) => m.name === name);
+    throw exists ? new AppError("This module cannot be turned off", 409, { code: "MODULE_CORE" }) : new AppError("Module not found", 404, { code: "MODULE_NOT_FOUND" });
+  }
+  // Shop row par lock: ek saath do toggle -> koi badlaav kho na jaye
+  const shop = await sequelize.transaction(async (transaction) => {
+    const row = await findShop(shopId, { transaction, lock: transaction.LOCK.UPDATE });
+    const off = new Set(row.modulesOff);
+    const turnOn = (m) => {
+      off.delete(m);
+      SHOP_MODULES[m].forEach(turnOn);
+    };
+    if (enabled) turnOn(name);
+    else off.add(name);
+    return row.update({ modulesOff: [...off].sort() }, { transaction });
+  });
+  await loadModuleOverrides(); // is server par turant; baaki servers par ek minute mein
+  return shopModules(shop);
 };
 
 // ---------- plans (subscription, future-ready) ----------

@@ -111,7 +111,7 @@ export const buildInvoicePdf = (invoice) => {
     const ship = invoice.shippingAddress;
     const shipEnd = ship
       ? block("SHIP TO", [ship.name, ...addressLines(ship), ship.phone && `Phone: ${ship.phone}`].filter(Boolean), rightX)
-      : block("DELIVERY", ["Pickup at shop counter", invoice.seller.name], rightX);
+      : block("DELIVERY", [invoice.order.channel === "pos" ? "Sold at shop counter" : "Pickup at shop counter", invoice.seller.name], rightX);
     y = Math.max(billEnd, shipEnd) + 12;
 
     // ---------- items table ----------
@@ -148,15 +148,21 @@ export const buildInvoicePdf = (invoice) => {
         case "total":
           return [num(item.lineTotal)];
         default:
-          return [item.productName, [item.variantName, item.sku && `SKU ${item.sku}`].filter(Boolean).join(" | ")];
+          return [item.productName, [item.variantName, item.sku && `SKU ${item.sku}`].filter(Boolean).join(" | "), batchText(item)];
       }
     };
+
+    // Batch + expiry (khaad / dawai ke bill par zaroori): "Batch B12, Exp 31 Mar 2027"
+    const batchText = (item) =>
+      (item.batches || []).map((b) => [`Batch ${b.batchNumber}`, b.expiryDate && `Exp ${date(b.expiryDate)}`, item.batches.length > 1 && `x${b.quantity}`].filter(Boolean).join(", ")).join("; ");
 
     for (const item of invoice.items) {
       const itemCol = cols.find((c) => c.key === "item");
       bold(8.5);
       const nameH = doc.heightOfString(clean(item.productName), { width: itemCol.width - 6 });
-      const rowH = Math.max(24, nameH + 16);
+      regular(7);
+      const batchH = batchText(item) ? doc.heightOfString(clean(batchText(item)), { width: itemCol.width - 6 }) + 1 : 0;
+      const rowH = Math.max(24, nameH + 16 + batchH);
       if (y + rowH > BOTTOM) {
         doc.addPage();
         y = PAGE.margin;
@@ -164,9 +170,10 @@ export const buildInvoicePdf = (invoice) => {
       }
       let x = left;
       for (const c of cols) {
-        const [main, sub] = cell(c, item);
+        const [main, sub, extra] = cell(c, item);
         (c.key === "item" ? bold(8.5) : regular(8.5)).text(clean(main), x + 3, y + 5, { width: c.width - 6, align: c.align || "left" });
         if (sub) regular(7).fillColor(MUTED).text(clean(sub), x + 3, doc.y + 1, { width: c.width - 6, align: c.align || "left" });
+        if (extra) regular(7).fillColor(MUTED).text(clean(extra), x + 3, doc.y + 1, { width: c.width - 6 });
         x += c.width;
       }
       y += rowH;
@@ -180,7 +187,7 @@ export const buildInvoicePdf = (invoice) => {
       ...(t.discountTotal > 0 ? [["Discount", `- ${rs(t.discountTotal)}`]] : []),
       ["Taxable value", rs(t.taxableTotal)],
       ...(invoice.supplyType === "inter" ? [["IGST", rs(t.igstTotal)]] : [["CGST", rs(t.cgstTotal)], ["SGST", rs(t.sgstTotal)]]),
-      [invoice.fulfillment === "delivery" ? "Delivery charge" : "Shop pickup", t.deliveryCharge > 0 ? rs(t.deliveryCharge) : "Free"],
+      ...(invoice.order.channel === "pos" ? [] : [[invoice.fulfillment === "delivery" ? "Delivery charge" : "Shop pickup", t.deliveryCharge > 0 ? rs(t.deliveryCharge) : "Free"]]),
     ];
     const boxW = 220;
     const boxX = PAGE.width - PAGE.margin - boxW;
@@ -206,7 +213,7 @@ export const buildInvoicePdf = (invoice) => {
     bold(8).fillColor(MUTED).text("AMOUNT IN WORDS", left, totalsTop, { width: wordsW });
     regular(9).text(invoice.amountInWords, left, doc.y + 2, { width: wordsW });
     bold(8).fillColor(MUTED).text("PAYMENT", left, doc.y + 8, { width: wordsW });
-    const method = PAYMENT_LABEL[invoice.paymentMethod]?.[invoice.fulfillment] || invoice.paymentMethod;
+    const method = invoice.order.channel === "pos" ? "Counter sale" : PAYMENT_LABEL[invoice.paymentMethod]?.[invoice.fulfillment] || invoice.paymentMethod;
     regular(9).text(`${method}  |  Status: ${PAYMENT_STATUS_LABEL[invoice.order.paymentStatus] || invoice.order.paymentStatus || "-"}`, left, doc.y + 2, { width: wordsW });
     if (invoice.items.some((i) => i.taxInclusive)) {
       regular(7.5).fillColor(MUTED).text("Rates marked \"incl. GST\" already include GST; the taxable value is shown after removing it.", left, doc.y + 6, { width: wordsW });

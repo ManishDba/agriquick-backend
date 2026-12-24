@@ -16,7 +16,9 @@ import cart from "./cart/index.js";
 import orders from "./orders/index.js";
 import invoices from "./invoices/index.js";
 import payments from "./payments/index.js";
+import returns from "./returns/index.js";
 import khata from "./khata/index.js";
+import pos from "./pos/index.js";
 import collections from "./collections/index.js";
 import notifications from "./notifications/index.js";
 import delivery from "./delivery/index.js";
@@ -44,6 +46,8 @@ const modules = [
   orders, // cart se order, status, itihaas (FEATURE_ORDERS=false se band)
   invoices, // GST invoice + PDF, order confirm par apne aap (FEATURE_INVOICES=false se band)
   payments, // order ke payments, refund, online gateway, receipt (FEATURE_PAYMENTS=false se band)
+  pos, // counter billing: barcode scan, batch, cash / udhaar / online (FEATURE_POS=false se band)
+  returns, // maal wapsi: supplier ko / grahak se, refund ya khata (FEATURE_RETURNS=false se band)
   khata, // customer khata / udhar, ledger, statement (FEATURE_KHATA=false se band)
   collections, // payment history + due reminders (FEATURE_COLLECTIONS=false se band)
   notifications, // app ke andar suchnayein (bell)

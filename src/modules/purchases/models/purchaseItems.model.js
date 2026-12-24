@@ -49,6 +49,9 @@ export const PurchaseReceiptItem = sequelize.define(
     id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
     receiptId: { type: DataTypes.INTEGER, allowNull: false },
     purchaseOrderItemId: { type: DataTypes.INTEGER, allowNull: false },
+    batchId: { type: DataTypes.INTEGER }, // is maal ka batch (inventory: stock_batches); khaali = batch darj nahi
+    batchNumber: { type: DataTypes.STRING(50) }, // us waqt ki copy
+    expiryDate: { type: DataTypes.DATEONLY },
     variantId: { type: DataTypes.INTEGER, allowNull: false },
     quantity: { type: DataTypes.DECIMAL(14, 3), allowNull: false },
   },

@@ -17,6 +17,12 @@ router.get("/summary", view, validate(v.shopQueryValidator, "query"), inventory.
 router.get("/stock/:variantId", view, validateId("variantId"), validate(v.shopQueryValidator, "query"), inventory.get);
 router.post("/stock/:variantId/movements", manage, validateId("variantId"), validate(v.movementValidator), inventory.move);
 router.patch("/stock/:variantId/min-stock", manage, validateId("variantId"), validate(v.minStockValidator), inventory.setMinStock);
+// Batches + expiry
+router.get("/batches", view, validate(v.listBatchesQueryValidator, "query"), inventory.batches);
+router.get("/batches/summary", view, validate(v.shopQueryValidator, "query"), inventory.batchSummary);
+router.post("/stock/:variantId/batches", manage, validateId("variantId"), validate(v.createBatchValidator), inventory.createBatch);
+router.patch("/batches/:batchId", manage, validateId("batchId"), validate(v.updateBatchValidator), inventory.updateBatch);
+
 router.get("/movements", view, validate(v.listMovementsQueryValidator, "query"), inventory.movements);
 router.get("/settings", view, validate(v.shopQueryValidator, "query"), inventory.getSettings);
 router.put("/settings", manage, validate(v.settingsValidator), inventory.updateSettings);

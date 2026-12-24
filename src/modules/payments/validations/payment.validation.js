@@ -153,6 +153,9 @@ export const shopPaymentSettingsValidator = (data) => {
   return { value: { checkoutCod, checkoutOnline, counterMethods: counterMethods || [], upiId, upiName, gateway }, errors };
 };
 
+/** PATCH /payments/shops/:shopId/cod: { enabled } */
+export const codValidator = (data) => ({ value: { enabled: data.enabled }, errors: typeof data.enabled === "boolean" ? {} : { enabled: "FIELD_INVALID" } });
+
 /** POST /payments/shops/:shopId/settings/test-gateway: { provider?, keyId?, keySecret?, webhookSecret? } */
 export const shopGatewayTestValidator = (data) => {
   const errors = {};

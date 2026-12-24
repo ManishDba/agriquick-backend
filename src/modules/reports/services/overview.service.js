@@ -15,7 +15,7 @@ export const overviewReport = async (actor, f) => {
     productSalesReport(actor, { ...f, limit: 5, sort: "revenue" }),
     categorySalesReport(actor, f),
     stockReport(actor, f),
-    isFeatureEnabled("delivery") ? deliveryReport(actor, f) : null,
+    isFeatureEnabled("delivery", actor.role.scope === "platform" ? null : actor.shopId) ? deliveryReport(actor, f) : null,
   ]);
   const kpis = {
     netSales: sales.totals.net,

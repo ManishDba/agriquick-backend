@@ -68,9 +68,10 @@ const buildReceiptPdf = (payment, order, invoice) => {
   y = doc.y + 18;
 
   // Order ka hisaab abhi tak (is receipt ke baad)
-  const total = Number(order.grandTotal);
+  const returned = Number(order.returnTotal);
+  const total = Number(order.grandTotal) - returned;
   const paid = Number(order.amountPaid);
-  for (const [label, value] of [["Order total", rs(total)], ["Paid till now (after refunds)", rs(paid)], ["Balance due", rs(Math.max(0, total - paid))]]) {
+  for (const [label, value] of [["Order total", rs(order.grandTotal)], ...(returned > 0 ? [["Goods returned", `- ${rs(returned)}`]] : []), ["Paid till now (after refunds)", rs(paid)], ["Balance due", rs(Math.max(0, total - paid))]]) {
     regular(10).fillColor(MUTED).text(label, left, y, { width: 220 });
     regular(10).text(value, left + 220, y, { width: 140, align: "right" });
     y += 16;

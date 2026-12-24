@@ -13,6 +13,8 @@ router.get("/settings", c.general);
 router.put("/settings", validate(v.generalValidator), c.saveGeneral);
 router.get("/modules", c.modules);
 router.put("/modules/:name", validate(v.moduleValidator), c.setModule);
+router.get("/shops/:id/modules", validateId(), c.shopModules); // kis shop ko kaunsa module
+router.put("/shops/:id/modules/:name", validateId(), validate(v.moduleValidator), c.setShopModule);
 router.get("/plans", c.plans);
 router.patch("/shops/:id/plan", validateId(), validate(v.planValidator), c.setPlan);
 router.get("/announcements", validate(v.pageQuery, "query"), c.announcements);

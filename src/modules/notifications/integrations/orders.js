@@ -32,6 +32,7 @@ export const registerOrderNotifications = () => {
 
   onOrderStatusChange(async ({ order, to, actor }, { transaction }) => {
     if (!CUSTOMER_STATUSES.includes(to)) return;
+    if (order.channel === "pos") return; // counter bill: grahak saamne khada hai (payment ki suchna phir bhi jaati hai)
     const shop = await shopName(order.shopId, transaction);
     const data = { orderId: order.id, orderNumber: order.orderNumber, shopName: shop };
 

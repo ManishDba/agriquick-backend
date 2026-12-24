@@ -2,6 +2,71 @@
 
 All notable changes to the AgriQuick backend.
 
+## 2026-12-24 (what customers see)
+
+### Added
+- **Customer app visibility** per shop (`GET /api/shops/:id/customer-app`, `PUT /api/shops/:id/customer-app/:key`). Shop admin for their own shop, super admin for any shop.
+  - Home page sections, offers, stock quantity, reviews, wishlist, shop contact, bills, khata, payments and dues, delivery tracking, complaints.
+  - Hidden account pages return `404 MODULE_DISABLED` to customers. Hidden stock quantity and shop phone / email are not sent. Staff are not affected.
+- `GET /api/modules` also returns `hidden` for customers and guests; `GET /api/cart/storefront` returns `hidden`.
+
+### Deploy
+- `npm run db:setup:prod -- --confirm` adds the column `shops.customer_hidden` (empty: everything is shown).
+
+## 2026-12-24 (modules per shop)
+
+### Added
+- **Modules per shop**: the super admin chooses which modules each shop gets (`GET /api/platform/shops/:id/modules`, `PUT /api/platform/shops/:id/modules/:name`).
+  - A module that is off returns `404 MODULE_DISABLED` for that shop's staff, delivery partners and customers. Other shops and the super admin are not affected. No data is deleted.
+  - Products, categories, stock, orders and payments are always on. Counter billing and returns need invoices; purchases need suppliers.
+  - Without khata, udhaar cannot be used as a payment method and automatic reminders stop. Without the online shop, the catalog and checkout are closed.
+- `GET /api/modules` lists the modules of the signed-in user's shop.
+
+### Deploy
+- `npm run db:setup:prod -- --confirm` adds the column `shops.modules_off` (empty: every module stays on).
+
+## 2026-12-24 (purchase and sales returns)
+
+### Added
+- **Returns** (`/api/returns`, new `returns` module; permissions `return.view` and `return.manage`, given to shop admins).
+  - Sales return: from the original invoice and batch, with quantity, reason and condition. Only goods in sellable condition from an unexpired batch go back into stock.
+  - Purchase return: from the original received batch. Takes the goods out of stock and lowers the supplier's balance.
+  - Quantity is limited to the original minus earlier returns. The same `requestId` always gives the same return.
+  - The return first lowers what the customer still owes, then khata udhaar, then becomes a refund (cash, UPI, card, bank, online) or khata credit.
+  - A refund stays `PENDING` until the shop, or the payment gateway for online refunds, confirms it. A failed refund can be tried again.
+  - Printable PDF receipt (`GET /api/returns/{sales|purchases}/:id/receipt`).
+- **Shop switches**: customer returns and supplier returns (`PATCH /api/returns/settings`), cash on delivery (`PATCH /api/payments/shops/:shopId/cod`). Shop admin for their own shop, super admin for any shop. Cash on delivery cannot be turned off while no online payment method is on (`COD_ONLY_METHOD`).
+
+### Changed
+- Order, khata, supplier, collection, delivery and report balances are net of returned goods.
+- Purchase totals include `returnedValue`.
+
+### Deploy
+- Back up, then run `npm run db:setup:prod -- --confirm` **before** the new code goes live. It adds 5 tables (`sales_returns`, `sales_return_items`, `purchase_returns`, `purchase_return_items`, `shop_return_settings`), 3 columns (`orders.return_total`, `purchase_orders.returned_value`, `payments.sales_return_id`) and 2 permissions. No rows are changed or deleted.
+
+## 2026-12-24 (batches, expiry, counter billing)
+
+### Added
+- **Batches and expiry** (`stock_batches`): many batches per shop and pack, each with number, manufacturing and expiry dates, purchase and selling price, and quantity.
+  - Stock without a batch keeps working. On hand = batches + stock without a batch, so old stock needs no conversion.
+  - Sales take the earliest-expiring batch first and never an expired one. The expiry day itself can still be sold (India time).
+  - `GET /api/inventory/batches`, `GET /api/inventory/batches/summary`, `POST /api/inventory/stock/:variantId/batches`, `PATCH /api/inventory/batches/:batchId`.
+  - Every stock movement records its batch. `POST /api/inventory/stock/:variantId/movements` accepts `batchId` or `batch`.
+  - Shop admins are notified once when a batch reaches 30, 15 and 7 days, and when it expires. Checked every hour; `EXPIRY_ALERTS=off` stops it.
+- **Counter billing** (`/api/pos`, new `pos` module): config, product search, barcode lookup, barcode linking, quote, sale. It reuses orders, invoices, payments and khata; a counter bill is an order with `channel: "pos"`.
+  - One transaction with stock row locks. The same `requestId` always returns the same bill.
+  - Cash, UPI, card, bank transfer, udhaar (with part payment) and Razorpay.
+- **Purchases**: `POST /api/purchases/:id/receive` accepts `items[].batches`.
+
+### Changed
+- Available stock no longer includes expired batches (catalog, cart, checkout and stock list).
+- `customer_id` can be empty on orders, payments and invoices, for walk-in customers.
+- Invoices show batch number and expiry date.
+- Receiving a purchase rejects the same line sent twice (`ITEM_DUPLICATE`).
+
+### Deploy
+- Back up, then run `npm run db:setup:prod -- --confirm` **before** the new code goes live. It adds one table and some columns and lets `customer_id` be empty. No rows are changed or deleted.
+
 ## 2026-12-23 (Razorpay demo customer)
 
 ### Added

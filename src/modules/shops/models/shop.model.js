@@ -24,6 +24,10 @@ const Shop = sequelize.define(
     plan: { type: DataTypes.STRING(30), allowNull: false, defaultValue: "free" },
     planStatus: { type: DataTypes.STRING(20), allowNull: false, defaultValue: "active" },
     planExpiresAt: { type: DataTypes.DATE },
+    // Super admin ne is shop ke liye band kiye modules (["pos", "khata"]); khaali = sab chalu. Niyam: config/features.js
+    modulesOff: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+    // Grahak ke app mein chhupayi cheezein (["khata", "home_banner"]); khaali = sab dikhe (CUSTOMER_FEATURES)
+    customerHidden: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
     ownerName: { type: DataTypes.STRING(150) }, // dukaan ka malik (proprietor)
     email: { type: DataTypes.STRING(255) },
     phone: { type: DataTypes.STRING(20) }, // +91XXXXXXXXXX

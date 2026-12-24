@@ -455,10 +455,13 @@ export const listEntries = async (actor, accountId, { from, to, page = 1, limit 
 // ---------- payments module se (UDHAAR) ----------
 /** Order ke customer ka is shop mein khata: customer se, warna mobile se (jodo), warna naya */
 const accountForOrder = async (order, transaction) => {
-  let account = await KhataAccount.findOne({ where: { shopId: order.shopId, customerId: order.customerId }, transaction });
+  // Counter bill: chuna hua khata. Bina app account (customerId khaali) -> sirf mobile se (kisi aur ka khata kabhi nahi)
+  let account = order.khataAccountId ? await KhataAccount.findOne({ where: { id: order.khataAccountId, shopId: order.shopId }, transaction }) : null;
+  if (!account && order.customerId) account = await KhataAccount.findOne({ where: { shopId: order.shopId, customerId: order.customerId }, transaction });
   if (!account && order.contactPhone) {
     const byPhone = await KhataAccount.findOne({ where: { shopId: order.shopId, phone: order.contactPhone }, transaction });
-    if (byPhone && !byPhone.customerId) account = await byPhone.update({ customerId: order.customerId }, { transaction });
+    if (byPhone && !order.customerId) account = byPhone;
+    else if (byPhone && !byPhone.customerId) account = await byPhone.update({ customerId: order.customerId }, { transaction });
     else if (!byPhone) {
       account = await KhataAccount.create(
         { shopId: order.shopId, customerId: order.customerId, name: order.contactName, phone: order.contactPhone, village: order.billingAddress?.city, address: order.billingAddress?.address, creditDays: defaultCreditDays() },
@@ -473,11 +476,15 @@ const accountForOrder = async (order, transaction) => {
   return KhataAccount.findByPk(account.id, { lock: transaction.LOCK.UPDATE, transaction });
 };
 
+/** Returns module: is order ka paisa khate mein jama ho sakta hai? (kiska khata: chuna hua / app customer / mobile) */
+export const canCreditOrder = (order) => Boolean(order.khataAccountId || order.customerId || order.contactPhone);
+
 /**
  * Payments listener: order par UDHAAR payment -> udhar (debit); uska refund -> udhar wapas (credit).
+ * Maal wapsi (returns): naqad / online diya paisa bhi khate mein jama ho sakta hai - tab bhi refund ka method UDHAAR.
  * sourceKey "payment:<id>": wahi payment dobara aaye to dobara entry nahi.
  */
-export const recordFromPayment = async ({ payment, order }, { transaction }) => {
+export const recordFromPayment = async ({ payment, order, creditToKhata = false }, { transaction }) => {
   if (payment.method !== "UDHAAR" || payment.status !== "SUCCESS") return;
   const sourceKey = `payment:${payment.id}`;
   if (await findBySource(sourceKey, transaction)) return;
@@ -489,10 +496,10 @@ export const recordFromPayment = async ({ payment, order }, { transaction }) => 
       shopId: order.shopId,
       entryDate: payment.paymentDate,
       type: refund ? "credit" : "debit",
-      kind: refund ? "reversal" : "udhar",
+      kind: refund ? (creditToKhata ? "adjustment" : "reversal") : "udhar",
       amount: payment.amount,
       dueDate: refund ? null : addDays(payment.paymentDate, account.creditDays),
-      description: refund ? `Order ${order.orderNumber}: udhar returned (refund ${payment.number})` : `Order ${order.orderNumber} on udhar`,
+      description: payment.salesReturnId ? `Order ${order.orderNumber}: goods returned (${payment.number})` : refund ? `Order ${order.orderNumber}: udhar returned (refund ${payment.number})` : `Order ${order.orderNumber} on udhar`,
       note: payment.note,
       orderId: order.id,
       paymentId: payment.id,

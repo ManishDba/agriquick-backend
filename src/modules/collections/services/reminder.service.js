@@ -1,5 +1,6 @@
 import { Op, UniqueConstraintError } from "sequelize";
 import AppError from "../../../core/AppError.js";
+import { isFeatureEnabled } from "../../../config/features.js";
 import { Reminder, ReminderSetting } from "../models/index.js";
 import { KhataAccount } from "../../khata/models/index.js";
 import { loadAccountViews } from "../../khata/index.js";
@@ -262,7 +263,7 @@ export const runReminderSweep = async ({ now = new Date(), shopIds } = {}) => {
   for (const s of settingsRows) {
     stats.shops += 1;
     const shop = await Shop.findByPk(s.shopId, { attributes: ["id", "name", "status"] });
-    if (shop?.status !== "active") continue;
+    if (shop?.status !== "active" || !isFeatureEnabled("collections", s.shopId) || !isFeatureEnabled("khata", s.shopId)) continue;
     const channels = s.channels.filter((c) => availability[c]);
     const views = (await loadAccountViews({ shopId: s.shopId, status: "active" })).filter((v) => v.balance.outstanding > 0);
     for (const view of views) {

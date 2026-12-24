@@ -25,6 +25,7 @@ const OrderItem = sequelize.define(
     discount: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 },
     taxableAmount: { type: DataTypes.DECIMAL(14, 2), allowNull: false },
     gstAmount: { type: DataTypes.DECIMAL(14, 2), allowNull: false },
+    batches: { type: DataTypes.JSONB }, // nikla maal kis batch ka: [{ batchId, batchNumber, expiryDate, quantity }]
     lineTotal: { type: DataTypes.DECIMAL(14, 2), allowNull: false },
   },
   { tableName: "order_items", underscored: true, indexes: [{ fields: ["order_id"] }, { fields: ["variant_id"] }] }

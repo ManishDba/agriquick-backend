@@ -2,16 +2,18 @@ import { QueryTypes } from "sequelize";
 import sequelize from "../../../config/db.js";
 import { Shop } from "../../shops/index.js";
 import { Product, ProductImage } from "../../products/index.js";
-import { InventorySetting } from "../../inventory/index.js";
+import { InventorySetting, expiredQtySql } from "../../inventory/index.js";
 import { descendantIds } from "../../categories/index.js";
 import AppError from "../../../core/AppError.js";
+import { CUSTOMER_FEATURES, customerSees, isFeatureEnabled } from "../../../config/features.js";
 import { CartItem, WishlistItem } from "../models/index.js";
 import { LIMITS } from "../config/cart.options.js";
 
 // Customer ki taraf se shop ka maal: ek hi jagah se daam + stock + bikta hai ya nahi.
 // Cart, wishlist aur catalog teeno isi se (niyam ek jagah):
 //   daam      = shop ka apna (global product par VariantShopPrice) warna catalog daam (products module jaisa)
-//   stock     = quantity - reserved (inventory module jaisa); shop "minus stock" chalu rakhe to stock rok nahi
+//   stock     = quantity - expired batches - reserved (inventory module jaisa); shop "minus stock" chalu rakhe to stock rok
+//               nahi (par expired maal pada ho to rok rehti hai: expired ki jagah bikri nahi)
 //   bikta hai = product + pack chalu, shop ne "hamari shop mein nahi" (isAvailable false) na kiya ho,
 //               daam aur GST tay hon (asli catalog mein anuman se nahi bharte)
 //   shop mein hai = shop ka apna product, ya global jiska shop ne apna daam rakha / stock rakha (warna customer ko nahi dikhta)
@@ -19,6 +21,9 @@ import { LIMITS } from "../config/cart.options.js";
 // SQL tukde (p = products, v = variants, sp = shop ka daam, s = shop ka stock)
 const CARRIED = "(p.shop_id IS NOT NULL OR sp.id IS NOT NULL OR s.id IS NOT NULL)";
 const PRICED = "(COALESCE(sp.selling_price, v.selling_price) IS NOT NULL AND p.gst_rate IS NOT NULL)";
+
+const EXPIRED = expiredQtySql("s");
+const STOCK = `(COALESCE(s.quantity, 0) - ${EXPIRED} - COALESCE(s.reserved, 0))`;
 
 const money = (v) => Math.round(Number(v || 0) * 100) / 100;
 const qty = (v) => Math.round(Number(v || 0) * 1000) / 1000;
@@ -34,6 +39,7 @@ export const resolveShoppingShop = async (actor, shopId) => {
   if (!id) throw new AppError("Please choose a shop", 400, { code: "SHOP_REQUIRED" });
   const shop = await Shop.findOne({ where: { id, status: "active" }, attributes: ["id"] });
   if (!shop) throw new AppError("Shop not found", 404, { code: "SHOP_NOT_FOUND" });
+  if (!isFeatureEnabled("cart", shop.id)) throw new AppError("This feature is turned off", 404, { code: "MODULE_DISABLED" }); // is shop ki online dukaan band
   return shop.id;
 };
 
@@ -44,7 +50,7 @@ export const listShoppingShops = async () => {
     attributes: ["id", "name", "city", "state", "logoUrl"],
     order: [["name", "ASC"]],
   });
-  return shops.map((s) => ({ id: s.id, name: s.name, city: s.city, state: s.state, logoUrl: s.logoUrl }));
+  return shops.filter((s) => isFeatureEnabled("cart", s.id)).map((s) => ({ id: s.id, name: s.name, city: s.city, state: s.state, logoUrl: s.logoUrl }));
 };
 
 /** Shop minus stock mein bech sakti hai? (inventory setting) */
@@ -62,7 +68,7 @@ const variantSql = (filter) => `
          COALESCE(sp.selling_price, v.selling_price) AS price,
          (COALESCE(sp.is_available, TRUE) AND ${CARRIED} AND ${PRICED}) AS "shopAvailable",
          ${CARRIED} AS carried,
-         COALESCE(s.quantity, 0) - COALESCE(s.reserved, 0) AS stock
+         ${STOCK} AS stock, ${EXPIRED} AS expired
   FROM products p
   JOIN product_variants v ON v.product_id = p.id
   LEFT JOIN brands b ON b.id = p.brand_id
@@ -90,6 +96,7 @@ export const loadVariantRows = async (shopId, { variantIds, productIds }, transa
     gstRate: Number(r.gstRate),
     price: money(r.price),
     stock: qty(r.stock),
+    expired: qty(r.expired),
     sellable: r.productStatus === "active" && r.variantStatus === "active" && r.shopAvailable,
   }));
 };
@@ -109,16 +116,19 @@ export const saleLine = ({ price, quantity, gstRate, taxInclusive, discount = 0 
 
 export const packName = (row) => row.variantName || `${row.packSize} ${row.unit}`;
 
+/** Is pack par "minus stock" chalega? Expired maal pada ho to nahi */
+export const negativeOk = (row, allowNegative) => Boolean(allowNegative) && !(row?.expired > 0);
+
 /** Pack ki haalat: "ok" | "out_of_stock" | "unavailable" (maatra se pehle) */
 export const packState = (row, allowNegative) => {
   if (!row?.sellable) return "unavailable";
-  if (!allowNegative && row.stock <= 0) return "out_of_stock";
+  if (!negativeOk(row, allowNegative) && row.stock <= 0) return "out_of_stock";
   return "ok";
 };
 
 /** Ek pack kitna le sakte hain (stock + LIMITS.quantity) */
 export const maxQuantityFor = (row, allowNegative) =>
-  allowNegative ? LIMITS.quantity : Math.max(0, Math.min(LIMITS.quantity, Math.floor(row.stock)));
+  negativeOk(row, allowNegative) ? LIMITS.quantity : Math.max(0, Math.min(LIMITS.quantity, Math.floor(row.stock)));
 
 // ---------- product card (catalog + wishlist) ----------
 /**
@@ -155,7 +165,7 @@ export const productCards = async (shopId, userId, productIds) => {
           name: packName(r),
           packSize: r.packSize,
           price: r.price,
-          stock: Math.max(0, r.stock),
+          stock: customerSees("stock_count", shopId) ? Math.max(0, r.stock) : null, // null = ginti nahi dikhani (state hi kaafi)
           state: packState(r, allowNegative),
           maxQuantity: maxQuantityFor(r, allowNegative),
           cartQuantity: inCart.get(r.variantId) || 0,
@@ -206,7 +216,7 @@ export const listCatalog = async (actor, { shopId: rawShopId, search, categoryId
   const replacements = { shopId, limit, offset: (page - 1) * limit };
   const where = ["(p.shop_id IS NULL OR p.shop_id = :shopId)", "p.status = 'active'"];
 
-  const stockRule = inStock && !(await allowsNegativeStock(shopId)) ? " AND COALESCE(s.quantity, 0) - COALESCE(s.reserved, 0) > 0" : "";
+  const stockRule = inStock && !(await allowsNegativeStock(shopId)) ? ` AND ${STOCK} > 0` : "";
   where.push(`EXISTS (SELECT 1 ${SELLABLE_PACK}${stockRule})`); // kam se kam ek bikne wala pack
   if (search) {
     replacements.search = `%${escapeLike(search)}%`;
@@ -280,7 +290,7 @@ export const storefront = async (actor, { shopId: rawShopId }) => {
     `SELECT p.id, p.category_id AS "categoryId", p.brand_id AS "brandId", b.name AS "brandName",
             COALESCE((SELECT SUM(oi.quantity) FROM order_items oi JOIN orders o ON o.id = oi.order_id
                       WHERE oi.product_id = p.id AND o.shop_id = :shopId AND o.status <> 'CANCELLED'), 0)::float AS sold,
-            EXISTS (SELECT 1 ${SELLABLE_PACK} AND COALESCE(s.quantity, 0) - COALESCE(s.reserved, 0) > 0) AS "inStock"
+            EXISTS (SELECT 1 ${SELLABLE_PACK} AND ${STOCK} > 0) AS "inStock"
      FROM products p LEFT JOIN brands b ON b.id = p.brand_id
      WHERE (p.shop_id IS NULL OR p.shop_id = :shopId) AND p.status = 'active' AND EXISTS (SELECT 1 ${SELLABLE_PACK})
      ORDER BY sold DESC, "inStock" DESC, p.created_at DESC, p.id DESC`,
@@ -325,7 +335,8 @@ export const storefront = async (actor, { shopId: rawShopId }) => {
 
   return {
     shopId,
-    shop: shop ? shop.toJSON() : null,
+    shop: shop ? { ...shop.toJSON(), ...(customerSees("shop_contact", shopId) ? {} : { phone: null, email: null }) } : null,
+    hidden: Object.keys(CUSTOMER_FEATURES).filter((key) => !customerSees(key, shopId)), // home ke kaunse hisse nahi dikhane
     categories: tiles,
     // Filters ke liye: brand + kitne bikne wale products
     brands: [...products.reduce((m, p) => (p.brandId ? m.set(p.brandId, { id: p.brandId, name: p.brandName, productCount: (m.get(p.brandId)?.productCount || 0) + 1 }) : m), new Map()).values()].sort((a, b) => a.name.localeCompare(b.name)),

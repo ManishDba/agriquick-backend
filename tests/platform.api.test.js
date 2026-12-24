@@ -140,6 +140,116 @@ test("modules: core band nahi; reviews band -> API 404 + /modules mein nahi; .en
   assert.ok((await api("/modules")).data.modules.includes("reviews"));
 });
 
+test("shop ke modules: sirf super admin; band shop par API + menu band, doosri shop aur super admin par nahi; data wahi", async () => {
+  const path = `/platform/shops/${shopA.id}/modules`;
+  for (const who of [u.a, u.c, u.ops]) {
+    assert.equal((await who.get(path)).status, 403);
+    assert.equal((await who.put(`${path}/pos`, { enabled: false })).status, 403);
+  }
+  const find = (res, name) => res.data.modules.find((m) => m.name === name);
+  let res = await u.s.get(path);
+  assert.equal(res.status, 200, JSON.stringify(res.data));
+  assert.ok(res.data.modules.filter((m) => m.platformOn).every((m) => m.on));
+  assert.equal(find(res, "orders"), undefined); // neev: hamesha
+  assert.equal((await u.s.put(`${path}/orders`, { enabled: false })).data.code, "MODULE_CORE");
+  assert.equal((await u.s.put(`${path}/constructor`, { enabled: false })).data.code, "MODULE_NOT_FOUND");
+  assert.equal((await u.s.put(`${path}/pos`, { enabled: "no" })).status, 400);
+  assert.equal((await u.s.put("/platform/shops/99999999/modules/pos", { enabled: false })).data.code, "SHOP_NOT_FOUND");
+
+  // Khata band: shop A ke admin + customer ko nahi, udhaar ka tareeka bhi nahi; shop B aur super admin ko haan
+  res = await u.s.put(`${path}/khata`, { enabled: false });
+  assert.deepEqual([find(res, "khata").on, find(res, "khata").enabled], [false, false]);
+  assert.equal((await u.a.get("/khata/summary")).data.code, "MODULE_DISABLED");
+  assert.equal((await u.c.get("/khata/summary")).data.code, "MODULE_DISABLED");
+  assert.equal((await u.b.get("/khata/summary")).status, 200);
+  assert.equal((await u.s.get("/khata/summary")).status, 200);
+  const mods = async (who) => (await who.get("/modules")).data.modules;
+  assert.deepEqual([(await mods(u.a)).includes("khata"), (await mods(u.b)).includes("khata"), (await mods(u.s)).includes("khata")], [false, true, true]);
+  assert.equal((await u.a.get("/pos/config")).data.config.methods.includes("UDHAAR"), false);
+  assert.equal((await u.b.get("/pos/config")).data.config.methods.includes("UDHAAR"), true);
+  const udhaar = { orderId: ids.order, method: "UDHAAR", amount: 1, requestId: rid() };
+  assert.equal((await u.a.post("/payments", udhaar)).data.code, "PAYMENT_METHOD_DISABLED");
+
+  // Invoices band -> POS + returns bhi (needs); POS chalu karo -> invoices bhi saath chalu
+  res = await u.s.put(`${path}/invoices`, { enabled: false });
+  assert.deepEqual([find(res, "pos").on, find(res, "pos").enabled, find(res, "pos").needs, find(res, "returns").enabled], [true, false, ["invoices"], false]);
+  assert.equal((await u.a.get("/pos/config")).data.code, "MODULE_DISABLED");
+  res = await u.s.put(`${path}/pos`, { enabled: true });
+  assert.deepEqual([find(res, "invoices").enabled, find(res, "pos").enabled, find(res, "khata").enabled], [true, true, false]);
+
+  // Online dukaan band: catalog, checkout, shop ki list - customer aur guest dono
+  await u.s.put(`${path}/cart`, { enabled: false });
+  assert.equal((await u.c.get("/cart")).data.code, "MODULE_DISABLED");
+  assert.equal((await u.c2.get(`/cart/catalog?shopId=${shopA.id}`)).data.code, "MODULE_DISABLED");
+  assert.equal((await api(`/cart/catalog?shopId=${shopA.id}`)).data.code, "MODULE_DISABLED");
+  assert.equal((await api("/cart/shops")).data.shops.some((s) => s.id === shopA.id), false);
+  assert.equal((await u.c2.get("/cart")).status, 200);
+  const buy = { requestId: rid(), shopId: shopA.id, fulfillment: "pickup", billingAddress: { name: "Plat Customer", phone: "9800000601", address: "Gangapur", city: "Nashik", state: "Maharashtra", pincode: "422013" } };
+  assert.equal((await u.c.post("/orders", buy)).data.code, "MODULE_DISABLED");
+  assert.equal((await u.c.get(`/orders/${ids.order}`)).status, 200); // purana order dikhta rahe
+
+  // Ek saath do toggle: dono bachte hain; phir sab wapas
+  await Promise.all(["reviews", "offers", "complaints"].map((m) => u.s.put(`${path}/${m}`, { enabled: false })));
+  assert.deepEqual((await Shop.findByPk(shopA.id)).modulesOff, ["cart", "complaints", "khata", "offers", "reviews"]);
+  assert.equal((await u.a.patch(`/shops/${shopA.id}`, { city: "Nashik", modulesOff: [] })).status, 200); // shop admin khud nahi khol sakta
+  assert.equal((await Shop.findByPk(shopA.id)).modulesOff.length, 5);
+  for (const m of ["cart", "complaints", "khata", "offers", "reviews"]) await u.s.put(`${path}/${m}`, { enabled: true });
+  assert.equal((await u.c.get("/cart")).status, 200);
+  assert.ok(await AuditLog.count({ where: { entity: "Shop", recordId: String(shopA.id), userId: ids.s } }));
+});
+
+test("grahak ka app: shop admin apni / super admin koi bhi; chhupi cheez grahak ko nahi (API bhi), staff aur doosri shop par asar nahi", async () => {
+  const path = `/shops/${shopA.id}/customer-app`;
+  assert.equal((await u.c.get(path)).status, 403);
+  assert.equal((await u.b.get(path)).data.code, "SHOP_NOT_FOUND");
+  assert.equal((await u.b.put(`${path}/khata`, { visible: false })).data.code, "SHOP_NOT_FOUND");
+  let res = await u.a.get(path);
+  assert.equal(res.status, 200, JSON.stringify(res.data));
+  assert.ok(res.data.items.every((i) => i.visible));
+  assert.equal((await u.a.put(`${path}/constructor`, { visible: false })).data.code, "SETTING_NOT_FOUND");
+  assert.equal((await u.a.put(`${path}/khata`, { visible: 0 })).status, 400);
+
+  const store = `/cart/storefront?shopId=${shopA.id}`;
+  const packs = async (who) => (await who.get(`/cart/catalog?shopId=${shopA.id}`)).data.products.flatMap((p) => p.variants);
+  await shopA.update({ phone: "+919800000699" });
+  assert.equal((await api(store)).data.shop.phone, "+919800000699");
+  assert.ok((await packs(u.c)).some((v) => v.stock > 0));
+
+  // Shop admin: khata, wishlist, ginti, phone, home banner band
+  for (const key of ["khata", "wishlist", "stock_count", "shop_contact"]) assert.equal((await u.a.put(`${path}/${key}`, { visible: false })).status, 200);
+  res = await u.s.put(`${path}/home_banner`, { visible: false });
+  assert.deepEqual(res.data.items.filter((i) => !i.visible).map((i) => i.key).sort(), ["home_banner", "khata", "shop_contact", "stock_count", "wishlist"]);
+  assert.equal((await u.c.get("/khata/summary")).data.code, "MODULE_DISABLED");
+  assert.equal((await u.c.get("/cart/wishlist")).data.code, "MODULE_DISABLED");
+  assert.equal((await u.c2.get("/khata/summary")).status, 200); // doosri shop ka grahak
+  assert.equal((await u.a.get("/khata/summary")).status, 200); // staff
+  assert.equal((await u.c.get("/cart")).status, 200);
+  const mine = (await u.c.get("/modules")).data;
+  assert.deepEqual([mine.modules.includes("khata"), mine.modules.includes("reviews"), mine.hidden.includes("wishlist")], [false, true, true]);
+  const staff = (await u.a.get("/modules")).data;
+  assert.deepEqual([staff.modules.includes("khata"), staff.hidden], [true, []]);
+  const home = (await api(store)).data;
+  assert.deepEqual([home.shop.phone, home.hidden.includes("home_banner")], [null, true]);
+  assert.ok((await packs(u.c)).every((v) => v.stock === null && v.state === "ok" && v.maxQuantity > 0)); // khareed sakte hain
+  const widgets = (await u.c.get("/dashboard")).data;
+  assert.ok(!JSON.stringify(widgets).includes('"wishlist"'));
+
+  // Payment history band: /collections aur /payments ki list dono; apne order ka payment dikhta rahe
+  await u.a.put(`${path}/collections`, { visible: false });
+  assert.equal((await u.c.get("/collections/history")).data.code, "MODULE_DISABLED");
+  assert.equal((await u.c.get("/payments")).data.code, "MODULE_DISABLED");
+  assert.equal((await u.c.get(`/payments/order/${ids.order}`)).status, 200);
+  assert.equal((await u.a.get("/payments")).status, 200);
+
+  // Module shop ko mila hi nahi -> available false
+  await u.s.put(`/platform/shops/${shopA.id}/modules/reviews`, { enabled: false });
+  assert.equal((await u.a.get(path)).data.items.find((i) => i.key === "reviews").available, false);
+  await u.s.put(`/platform/shops/${shopA.id}/modules/reviews`, { enabled: true });
+  for (const key of ["khata", "wishlist", "stock_count", "shop_contact", "home_banner", "collections"]) await u.a.put(`${path}/${key}`, { visible: true });
+  assert.deepEqual((await Shop.findByPk(shopA.id)).customerHidden, []);
+  assert.equal((await u.c.get("/khata/summary")).status, 200);
+});
+
 test("platform settings: padhna / badalna + validation", async () => {
   let res = await u.s.get("/platform/settings");
   assert.equal(res.data.settings.platformName, "AgriQuick");

@@ -101,7 +101,7 @@ test("banana: validation (sahi row par), supplier/pack niyam, hisaab", async () 
   assert.equal(po.status, "DRAFT");
   assert.match(po.poNumber, /^PO-\d{5}$/);
   // Urea: 100 x 240 = 24000 - 400 = 23600 + 5% 1180 = 24780; DAP: 20 x 1250 = 25000 + 1250 = 26250
-  assert.deepEqual(po.totals, { subtotal: 49000, discountTotal: 400, taxableTotal: 48600, gstTotal: 2430, grandTotal: 51030, receivedValue: 0 });
+  assert.deepEqual(po.totals, { subtotal: 49000, discountTotal: 400, taxableTotal: 48600, gstTotal: 2430, grandTotal: 51030, receivedValue: 0, returnedValue: 0 });
   assert.equal(po.items[0].lineTotal, 24780);
   assert.equal(po.paymentStatus, "UNPAID");
   assert.equal(po.amountDue, 51030);

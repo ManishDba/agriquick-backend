@@ -30,13 +30,13 @@ export const paymentReport = async (actor, f) => {
     // Aaj tak baaki (tareekh filter nahi: jo paisa abhi aana hai)
     query(
       `SELECT o.id, o.order_number AS "orderNumber", o.contact_name AS "customer", o.contact_phone AS phone, o.status, o.payment_method AS "paymentMethod",
-              o.grand_total AS total, o.amount_paid AS paid, o.grand_total - o.amount_paid AS due,
+              o.grand_total AS total, o.amount_paid AS paid, o.grand_total - o.return_total - o.amount_paid AS due,
               (CAST(:today AS date) - ${istDate("o.created_at")})::int AS "ageDays"
-       FROM orders o WHERE o.status <> 'CANCELLED' AND o.grand_total - o.amount_paid > 0.001${shopFilter(scope, "o.shop_id")}
+       FROM orders o WHERE o.status <> 'CANCELLED' AND o.grand_total - o.return_total - o.amount_paid > 0.001${shopFilter(scope, "o.shop_id")}
        ORDER BY o.created_at ASC LIMIT 500`,
       r
     ),
-    query(`SELECT COUNT(*)::int AS orders, COALESCE(SUM(o.grand_total - o.amount_paid), 0) AS due FROM orders o WHERE o.status <> 'CANCELLED' AND o.grand_total - o.amount_paid > 0.001${shopFilter(scope, "o.shop_id")}`, r),
+    query(`SELECT COUNT(*)::int AS orders, COALESCE(SUM(o.grand_total - o.return_total - o.amount_paid), 0) AS due FROM orders o WHERE o.status <> 'CANCELLED' AND o.grand_total - o.return_total - o.amount_paid > 0.001${shopFilter(scope, "o.shop_id")}`, r),
   ]);
   const methodRows = methods.map((m) => ({ method: m.method, payments: m.payments, collected: money(m.collected), refunds: m.refunds, refunded: money(m.refunded), net: money(m.collected - m.refunded) }));
   const byT = new Map(trend.map((x) => [x.period, x]));

@@ -197,7 +197,7 @@ export const getTracking = async (actor, orderId) => {
   const viewer = await viewerOf(actor, orderId);
   const order = await Order.findOne({
     where: viewer.where,
-    attributes: ["id", "orderNumber", "status", "fulfillment", "shopId", "contactName", "contactPhone", "deliveryAddress", "createdAt", "deliveredAt", "grandTotal", "amountPaid"],
+    attributes: ["id", "orderNumber", "status", "fulfillment", "shopId", "contactName", "contactPhone", "deliveryAddress", "createdAt", "deliveredAt", "grandTotal", "returnTotal", "amountPaid"],
     include: [{ model: Shop, as: "shop", attributes: ["id", "name", "phone"] }],
   });
   if (!order) throw orderNotFound();
@@ -264,7 +264,7 @@ export const getTracking = async (actor, orderId) => {
       deliveryAddress: order.deliveryAddress,
       createdAt: order.createdAt,
       deliveredAt: order.deliveredAt,
-      amountDue: Math.max(0, Math.round((Number(order.grandTotal) - Number(order.amountPaid)) * 100) / 100),
+      amountDue: Math.max(0, Math.round((Number(order.grandTotal) - Number(order.returnTotal) - Number(order.amountPaid)) * 100) / 100),
       shop: order.shop ? { id: order.shop.id, name: order.shop.name, phone: order.shop.phone } : null,
     },
     delivery: current && {

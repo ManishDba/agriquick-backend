@@ -20,6 +20,14 @@ export const updateStatus = async (req, res) => {
   res.json({ success: true, shop: await shops.setShopStatus(req.user, req.params.id, req.validated) });
 };
 
+export const customerApp = async (req, res) => {
+  res.json({ success: true, ...(await shops.getCustomerApp(req.user, req.params.id)) });
+};
+
+export const setCustomerFeature = async (req, res) => {
+  res.json({ success: true, ...(await shops.setCustomerFeature(req.user, req.params.id, req.params.key, req.validated.visible)) });
+};
+
 export const uploadLogo = async (req, res) => {
   res.json({ success: true, shop: await shops.uploadLogo(req.user, req.params.id, req.image) });
 };

@@ -43,6 +43,17 @@ const serialize = (a, { full = false } = {}) => ({
   status: a.status,
 });
 
+/** Staff ke payment form ke liye shop ke chalu khate (kis khate mein aaya) */
+export const listActiveAccounts = async (shopId) =>
+  (await PaymentAccount.findAll({ where: { shopId, status: "active" }, order: [["isDefault", "DESC"], ["label", "ASC"]] })).map((a) => ({
+    id: a.id,
+    type: a.type,
+    label: a.label,
+    upiId: a.upiId,
+    isDefault: a.isDefault,
+    accountNumber: maskAccount(a.accountNumber),
+  }));
+
 /** Khate + chuni tareekh mein har khate ka hisaab (aaya, wapas, net). Online / udhaar / bina khata alag panktiyon mein */
 export const listAccounts = async (actor, { shopId: raw, from, to }) => {
   const shopId = Number(raw || actor.shopId);

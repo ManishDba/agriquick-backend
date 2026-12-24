@@ -1,6 +1,7 @@
 import { QueryTypes } from "sequelize";
 import sequelize from "../../../config/db.js";
 import AppError from "../../../core/AppError.js";
+import { isFeatureEnabledFor } from "../../../config/features.js";
 import { isPlatform } from "../../authentication/index.js";
 
 // Payment history: order payments / refunds (payments module) + khata wasooli (khata module) EK list mein.
@@ -50,6 +51,7 @@ export const historyWhere = (actor, { search, customerId, accountId, method, sta
   } else if (actor.role.scope === "self") {
     where.push(`h."customerId" = :me`);
     replacements.me = actor.id;
+    if (!isFeatureEnabledFor(actor, "khata")) where.push(`h.source <> 'khata'`);
   } else {
     throw new AppError("You do not have permission to do this", 403, { code: "PERMISSION_DENIED" });
   }

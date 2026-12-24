@@ -100,6 +100,21 @@ export const saveShopPaymentSettings = async (actor, shopId, input) => {
   return getShopPaymentSettings(shop.id);
 };
 
+/** Sirf COD chalu / band (gateway / secret ko chhuye bina). Dono tareeke band nahi ho sakte: grahak order hi na de paye */
+export const setCashOnDelivery = async (actor, shopId, enabled) => {
+  const shop = await shopOrFail(shopId);
+  await sequelize.transaction(async (transaction) => {
+    const row = await ShopPaymentSetting.findByPk(shop.id, { lock: transaction.LOCK.UPDATE, transaction });
+    const { settings } = await loadShopPayment(shop.id, transaction);
+    if (!enabled && !(settings.checkoutOnline && gatewayFromSettings(settings, row))) {
+      throw new AppError("Turn on online payment before turning off cash on delivery", 409, { code: "COD_ONLY_METHOD" });
+    }
+    if (row) await row.update({ checkoutCod: enabled, updatedBy: actor.id }, { transaction });
+    else await ShopPaymentSetting.create({ shopId: shop.id, checkoutCod: enabled, updatedBy: actor.id }, { transaction });
+  });
+  return getShopPaymentSettings(shop.id);
+};
+
 /** Gateway se judaav (paisa nahi chalta). Draft (form) ya saved. -> { ok, gateway, error? } */
 export const testShopGateway = async (shopId, input) => {
   const shop = await shopOrFail(shopId);

@@ -5,10 +5,14 @@ import { openJson } from "../../../core/secretBox.js";
 import { ShopPaymentSetting, PaymentAccount } from "../models/index.js";
 import { getGateway } from "./gateways/index.js";
 import envRazorpay, { makeRazorpay } from "./gateways/razorpay.gateway.js";
+import { isFeatureEnabled } from "../../../config/features.js";
 import { MANUAL_METHODS } from "../config/payment.options.js";
 
 export const GATEWAY_PROVIDERS = ["inherit", "razorpay", "off"];
 export const DEFAULT_SETTINGS = Object.freeze({ checkoutCod: true, checkoutOnline: true, counterMethods: [...MANUAL_METHODS], upiId: null, upiName: null, gatewayProvider: "inherit", gatewayKeyId: null });
+
+/** Darj hone wale tareeke: khata module is shop ko na diya ho to udhaar nahi */
+const counterMethodsOf = (shopId, settings) => settings.counterMethods.filter((m) => m !== "UDHAAR" || isFeatureEnabled("khata", shopId));
 
 export const cipherContext = (shopId) => `shop-payment:${shopId}`;
 export const readSecrets = (row) => (row?.secretsCipher ? openJson(row.secretsCipher, cipherContext(row.shopId)) || {} : {});
@@ -45,7 +49,7 @@ export const checkoutOptionsForShop = async (shopId) => {
     cod: settings.checkoutCod,
     online: { enabled: Boolean(gateway), gateway: gateway?.name || null },
     upi: upiAccount ? { id: upiAccount.upiId, name: upiAccount.holderName || upiAccount.label } : settings.upiId ? { id: settings.upiId, name: settings.upiName || null } : null,
-    counterMethods: settings.counterMethods, // dukaan par darj hone wale (shop admin ka form)
+    counterMethods: counterMethodsOf(shopId, settings), // dukaan par darj hone wale (shop admin ka form)
   };
 };
 
@@ -65,7 +69,7 @@ export const assertCheckoutMethod = async (shopId, method, transaction) => {
 /** Dukaan par darj karte waqt: tareeka is shop mein chalu hai? */
 export const assertCounterMethod = async (shopId, method, transaction) => {
   const { settings } = await loadShopPayment(shopId, transaction);
-  if (!settings.counterMethods.includes(method)) throw disabled("PAYMENT_METHOD_DISABLED", "method");
+  if (!counterMethodsOf(shopId, settings).includes(method)) throw disabled("PAYMENT_METHOD_DISABLED", "method");
 };
 
 /**

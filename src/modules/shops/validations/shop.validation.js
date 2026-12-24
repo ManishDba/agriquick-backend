@@ -33,6 +33,9 @@ export const shopStatusValidator = (data) => {
   return { value: { status: data.status, reason }, errors };
 };
 
+/** { visible: true | false } */
+export const customerFeatureValidator = (data) => (typeof data.visible === "boolean" ? { value: { visible: data.visible }, errors: {} } : { value: {}, errors: { visible: "VALUE_INVALID" } });
+
 export const listShopsQueryValidator = (query) => {
   const errors = {};
   const search = str(query.search).slice(0, 100);

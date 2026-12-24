@@ -6,6 +6,9 @@ export const ORDER_STATUSES = ["PENDING", "CONFIRMED", "PROCESSING", "READY", "O
 // pickup: customer shop se le jayega; delivery: shop ghar pahunchayegi
 export const FULFILLMENT_TYPES = ["pickup", "delivery"];
 
+// online: customer ne app se diya; pos: dukaan ke counter par bana bill (pos module) - maal banate hi ghatta hai
+export const ORDER_CHANNELS = ["online", "pos"];
+
 // Customer ne checkout par kya chuna: cod (delivery / shop counter par) ya online (gateway se abhi).
 // Asli payments (kai baar, kisi bhi tareeke se) aur paymentStatus / amountPaid payments module rakhta hai.
 export const PAYMENT_METHODS = ["cod", "online"];

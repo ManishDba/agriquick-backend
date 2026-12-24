@@ -4,7 +4,7 @@ import AppError from "../../../core/AppError.js";
 import crypto from "node:crypto";
 import { Payment, PaymentAccount, PaymentWebhookEvent } from "../models/index.js";
 import { logger } from "../../../core/logger.js";
-import { resolvePaymentAccount } from "./paymentAccounts.service.js";
+import { resolvePaymentAccount, listActiveAccounts } from "./paymentAccounts.service.js";
 import { Order } from "../../orders/index.js";
 import { Shop } from "../../shops/index.js";
 import { User, isPlatform } from "../../authentication/index.js";
@@ -50,10 +50,10 @@ const lockOrder = async (actor, orderId, transaction, { manage = false } = {}) =
   return order;
 };
 
-const amountDue = (order) => Math.max(0, money(Number(order.grandTotal) - Number(order.amountPaid)));
+const amountDue = (order) => Math.max(0, money(Number(order.grandTotal) - Number(order.returnTotal) - Number(order.amountPaid)));
 
 /** Record number: id pehle (sequence) -> PAY-00012 / RFD-00003 ek hi insert mein */
-const nextIdentity = async (type, transaction) => {
+export const nextIdentity = async (type, transaction) => {
   const [{ id }] = await sequelize.query(`SELECT nextval(pg_get_serial_sequence('payments', 'id'))::int AS id`, { type: QueryTypes.SELECT, transaction });
   return { id, number: `${type === "refund" ? "RFD" : "PAY"}-${String(id).padStart(5, "0")}` };
 };
@@ -66,7 +66,7 @@ export const refreshOrderPayment = async (orderId, transaction) => {
   const paid = sum("payment");
   const refunded = sum("refund");
   const net = money(paid - refunded);
-  const total = money(order.grandTotal);
+  const total = money(Number(order.grandTotal) - Number(order.returnTotal)); // wapas aaya maal ghata kar
   const lastAttempt = rows.filter((r) => r.type === "payment").at(-1);
 
   let paymentStatus = "PENDING";
@@ -107,6 +107,7 @@ export const serialize = (p) => {
     gatewayOrderId: p.gatewayOrderId,
     failureReason: p.failureReason,
     note: p.note,
+    salesReturnId: p.salesReturnId, // maal wapsi ka refund
     account: p.account ? { id: p.account.id, label: p.account.label, type: p.account.type, upiId: p.account.upiId, accountNumber: p.account.accountNumber ? `••••${String(p.account.accountNumber).slice(-4)}` : null } : null,
     order: p.order ? { id: p.order.id, orderNumber: p.order.orderNumber, grandTotal: money(p.order.grandTotal), status: p.order.status } : { id: p.orderId },
     shop: p.shop ? { id: p.shop.id, name: p.shop.name } : null,
@@ -135,8 +136,8 @@ export const getPayment = async (actor, id) => {
  * Poora ya aadha (partial). Baaki (due) se zyada nahi. Wahi requestId dobara -> wahi record;
  * wahi transaction ID (UPI ref / UTR) dobara -> DUPLICATE_TRANSACTION.
  */
-export const recordPayment = async (actor, data) => {
-  const result = await sequelize.transaction(async (transaction) => {
+export const recordPayment = async (actor, data, { transaction: outer } = {}) => {
+  const run = async (transaction) => {
     const order = await lockOrder(actor, data.orderId, transaction, { manage: true });
     if (data.requestId) {
       const same = await Payment.findOne({ where: { orderId: order.id, requestId: data.requestId }, attributes: ["id"], transaction });
@@ -175,9 +176,12 @@ export const recordPayment = async (actor, data) => {
     );
     await refreshOrderPayment(order.id, transaction);
     await emitPaymentSuccess({ payment, order, actor }, { transaction }); // jaise khata (UDHAAR)
-    await emitPaymentCompleted({ payment, order }, { transaction }); // jaise notifications
+    await emitPaymentCompleted({ payment, order, actor }, { transaction }); // jaise notifications
     return { id, duplicate: false };
-  });
+  };
+  // Doosre module ki transaction (jaise counter bill: order + stock + payment ek saath)
+  if (outer) return run(outer);
+  const result = await sequelize.transaction(run);
   return { payment: serialize(await loadPayment(result.id)), duplicate: result.duplicate };
 };
 
@@ -329,7 +333,7 @@ const noteAuthorizedPayment = async ({ gatewayOrderId, gatewayPaymentId, shopId 
   });
 
 /** Gateway ka refund nateeja (rfnd_ id se). Sirf PENDING refund badalta hai */
-const settleGatewayRefund = async ({ type, gatewayRefundId, shopId = null }) =>
+export const settleGatewayRefund = async ({ type, gatewayRefundId, shopId = null }) =>
   sequelize.transaction(async (transaction) => {
     if (!gatewayRefundId) return null;
     const found = await Payment.findOne({ where: { type: "refund", transactionId: gatewayRefundId, ...(shopId ? { shopId } : {}) }, attributes: ["id", "orderId"], transaction });
@@ -444,6 +448,27 @@ export const webhookHistory = async (actor, paymentId) => {
 };
 
 // ---------- refund ----------
+/** PENDING online refund gateway ko bhejo (transaction ke BAAHAR) aur jawab darj karo. Galti -> refund FAILED, error lautata hai */
+export const sendGatewayRefund = async (refundId, { gatewayPaymentId, shopId }) => {
+  const refund = await Payment.findByPk(refundId);
+  let outcome;
+  let failure = null;
+  try {
+    const res = await (await gatewayForShop(shopId)).refund({ gatewayPaymentId, amount: money(refund.amount) });
+    outcome = { transactionId: res.gatewayRefundId, status: res.status, ...(res.status === "SUCCESS" ? { completedAt: new Date() } : {}) };
+  } catch (err) {
+    outcome = { status: "FAILED", failureReason: "Gateway refund failed" };
+    failure = err;
+  }
+  await sequelize.transaction(async (transaction) => {
+    const order = await Order.findByPk(refund.orderId, { lock: transaction.LOCK.UPDATE, transaction });
+    await refund.update(outcome, { transaction });
+    await refreshOrderPayment(refund.orderId, transaction);
+    if (refund.status === "SUCCESS") await emitPaymentCompleted({ payment: refund, order }, { transaction });
+  });
+  return failure;
+};
+
 /**
  * Shop: payment ka poora / kuch hissa wapas. Wapas ho chuke + chal rahe refunds se zyada nahi.
  * ONLINE: gateway refund (transaction ke baahar; fail -> refund FAILED). Baaki tareeke: shop ne haath se diya -> SUCCESS.
@@ -503,22 +528,8 @@ export const refundPayment = async (actor, paymentId, { amount, reason, requestI
   });
 
   if (prepared.online && !prepared.duplicate) {
-    const refund = await Payment.findByPk(prepared.id);
-    let outcome;
-    try {
-      const res = await (await gatewayForShop(prepared.shopId)).refund({ gatewayPaymentId: prepared.gatewayPaymentId, amount: money(refund.amount) });
-      outcome = { transactionId: res.gatewayRefundId, status: res.status, ...(res.status === "SUCCESS" ? { completedAt: new Date() } : {}) };
-    } catch (err) {
-      outcome = { status: "FAILED", failureReason: "Gateway refund failed", error: err };
-    }
-    await sequelize.transaction(async (transaction) => {
-      const order = await Order.findByPk(refund.orderId, { lock: transaction.LOCK.UPDATE, transaction });
-      const { error, ...changes } = outcome; // eslint-disable-line no-unused-vars
-      await refund.update(changes, { transaction });
-      await refreshOrderPayment(refund.orderId, transaction);
-      if (refund.status === "SUCCESS") await emitPaymentCompleted({ payment: refund, order }, { transaction });
-    });
-    if (outcome.error) throw outcome.error;
+    const failure = await sendGatewayRefund(prepared.id, prepared);
+    if (failure) throw failure;
   }
   return { payment: serialize(await loadPayment(prepared.id)), duplicate: prepared.duplicate };
 };
@@ -537,7 +548,7 @@ export const getOrderPayments = async (actor, orderId) => {
     counterMethods: shopOptions.counterMethods, // shop par darj hone wale tareeke (form)
     // Staff ke form ke liye: shop ke chalu khate (kis khate mein aaya). Grahak ko nahi.
     accounts: isManager(actor)
-      ? (await PaymentAccount.findAll({ where: { shopId: order.shopId, status: "active" }, order: [["isDefault", "DESC"], ["label", "ASC"]] })).map((acc) => ({ id: acc.id, type: acc.type, label: acc.label, upiId: acc.upiId, isDefault: acc.isDefault, accountNumber: acc.accountNumber ? `••••${String(acc.accountNumber).slice(-4)}` : null }))
+      ? await listActiveAccounts(order.shopId)
       : [],
     order: {
       id: order.id,
@@ -546,6 +557,7 @@ export const getOrderPayments = async (actor, orderId) => {
       paymentMethod: order.paymentMethod,
       paymentStatus: order.paymentStatus,
       grandTotal: money(order.grandTotal),
+      returnTotal: money(order.returnTotal),
       amountPaid: money(order.amountPaid),
       amountDue: due,
     },
@@ -553,7 +565,7 @@ export const getOrderPayments = async (actor, orderId) => {
     actions: {
       record: isManager(actor) && open,
       refund: isManager(actor),
-      payOnline: actor.role.scope === "self" && order.customerId === actor.id && open && shopOptions.online.enabled,
+      payOnline: open && shopOptions.online.enabled && (actor.role.scope === "self" ? order.customerId === actor.id : order.channel === "pos" && isManager(actor)),
     },
   };
 };
@@ -596,7 +608,7 @@ export const listPayments = async (actor, { search, type, method, status, from, 
     // Baaki rakam: chalu orders (cancel nahi) jinka poora paisa nahi aaya
     Order.findOne({
       where: { ...scope, ...(shopId && isPlatform(actor) ? { shopId } : {}), status: { [Op.ne]: "CANCELLED" }, paymentStatus: { [Op.ne]: "PAID" } },
-      attributes: [[sequelize.fn("COALESCE", sequelize.fn("SUM", sequelize.literal(`"grand_total" - "amount_paid"`)), 0), "due"], [sequelize.fn("COUNT", sequelize.col("id")), "count"]],
+      attributes: [[sequelize.fn("COALESCE", sequelize.fn("SUM", sequelize.literal(`"grand_total" - "return_total" - "amount_paid"`)), 0), "due"], [sequelize.fn("COUNT", sequelize.col("id")), "count"]],
       raw: true,
     }),
   ]);

@@ -48,7 +48,9 @@ const calcTotals = (lines) => {
   };
 };
 
-const paymentStatusFor = (paid, total) => (paid <= 0 ? "UNPAID" : paid + 0.001 >= total ? "PAID" : "PARTIALLY_PAID");
+const paymentStatusFor = (paid, total) => (paid <= 0 && total > 0 ? "UNPAID" : paid + 0.001 >= total ? "PAID" : "PARTIALLY_PAID");
+/** Supplier ko is PO ka kul dena: PO ki rakam - wapas gaya maal */
+const netTotal = (po, returned = po.returnedValue) => Math.max(0, money(Number(po.grandTotal) - Number(returned)));
 
 // ---------- jaanch ----------
 const findAccessible = async (actor, id, { transaction, lock } = {}) => {
@@ -139,10 +141,11 @@ const serialize = (po) => {
       gstTotal: money(po.gstTotal),
       grandTotal,
       receivedValue: money(po.receivedValue),
+      returnedValue: money(po.returnedValue), // supplier ko wapas
     },
     paymentStatus: po.paymentStatus,
     amountPaid,
-    amountDue: money(grandTotal - amountPaid),
+    amountDue: Math.max(0, money(netTotal(po) - amountPaid)),
     items,
     receipts: (po.receipts || [])
       .sort((a, b) => b.id - a.id)
@@ -156,7 +159,7 @@ const serialize = (po) => {
         createdAt: r.createdAt,
         items: r.items.map((ri) => {
           const line = items.find((i) => i.id === ri.purchaseOrderItemId);
-          return { itemId: ri.purchaseOrderItemId, quantity: qty(ri.quantity), name: line ? `${line.product.name} · ${line.variant.name}` : "" };
+          return { itemId: ri.purchaseOrderItemId, quantity: qty(ri.quantity), batchNumber: ri.batchNumber, expiryDate: ri.expiryDate, name: line ? `${line.product.name} · ${line.variant.name}` : "" };
         }),
       })),
     payments: (po.payments || [])
@@ -177,7 +180,7 @@ const serialize = (po) => {
       order: CAN.order.includes(po.status),
       receive: CAN.receive.includes(po.status),
       cancel: CAN.cancel.includes(po.status) && amountPaid === 0,
-      pay: CAN.pay.includes(po.status) && amountPaid < grandTotal,
+      pay: CAN.pay.includes(po.status) && amountPaid < netTotal(po),
       editDetails: CAN.editDetails.includes(po.status),
     },
     orderedAt: po.orderedAt,
@@ -300,24 +303,34 @@ export const receivePurchase = async (actor, id, { receivedDate, supplierInvoice
     );
     for (const it of items.filter((x) => x.quantity > 0)) {
       const line = byId.get(it.itemId);
-      await PurchaseReceiptItem.create({ receiptId: receipt.id, purchaseOrderItemId: line.id, variantId: line.variantId, quantity: it.quantity }, { transaction });
       await line.update({ receivedQuantity: qty(Number(line.receivedQuantity) + it.quantity) }, { transaction });
       // Stock: inventory module ka hi rasta (itihaas + lock + niyam wahi)
-      await applyStockMovement(
-        {
-          shopId: po.shopId,
-          variantId: line.variantId,
-          type: "add",
-          reason: "purchase",
-          quantity: it.quantity,
-          movementDate: receivedDate,
-          note: [po.poNumber, supplierInvoiceNo].filter(Boolean).join(" · "),
-          referenceType: "purchase_receipt",
-          referenceId: receipt.id,
-          userId: actor.id,
-        },
-        { transaction }
-      );
+      // Kai batch: har batch ki alag entry. Batch ka kharid daam = is PO ka asli daam (discount ke baad, GST ke bina)
+      const unitCost = money(Number(line.taxableAmount) / Number(line.quantity));
+      const parts = it.batches?.length ? it.batches.map(({ quantity, ...b }) => ({ quantity, batch: { ...b, purchasePrice: unitCost } })) : [{ quantity: it.quantity }];
+      for (const part of parts) {
+        const { batches } = await applyStockMovement(
+          {
+            shopId: po.shopId,
+            variantId: line.variantId,
+            type: "add",
+            reason: "purchase",
+            quantity: part.quantity,
+            batch: part.batch,
+            movementDate: receivedDate,
+            note: [po.poNumber, supplierInvoiceNo].filter(Boolean).join(" · "),
+            referenceType: "purchase_receipt",
+            referenceId: receipt.id,
+            userId: actor.id,
+          },
+          { transaction }
+        );
+        const { batchId, batchNumber, expiryDate } = batches[0];
+        await PurchaseReceiptItem.create(
+          { receiptId: receipt.id, purchaseOrderItemId: line.id, variantId: line.variantId, quantity: part.quantity, batchId, batchNumber, expiryDate },
+          { transaction }
+        );
+      }
     }
     // Supplier ka baaki: jitna maal aaya utni kharid
     await recordSupplierTransaction(
@@ -364,12 +377,12 @@ export const recordPayment = async (actor, id, data) => {
   await sequelize.transaction(async (transaction) => {
     const po = await findAccessible(actor, id, { transaction, lock: true });
     if (!CAN.pay.includes(po.status)) throw stateError("PURCHASE_NOT_PAYABLE", po.status);
-    const due = money(Number(po.grandTotal) - Number(po.amountPaid));
+    const due = Math.max(0, money(netTotal(po) - Number(po.amountPaid)));
     if (data.amount > due) throw fieldError(409, "PAYMENT_EXCEEDS_DUE", "amount", { due });
 
     const payment = await PurchasePayment.create({ ...data, purchaseOrderId: po.id, shopId: po.shopId, createdBy: actor.id }, { transaction });
     const paid = money(Number(po.amountPaid) + data.amount);
-    await po.update({ amountPaid: paid, paymentStatus: paymentStatusFor(paid, Number(po.grandTotal)) }, { transaction });
+    await po.update({ amountPaid: paid, paymentStatus: paymentStatusFor(paid, netTotal(po)) }, { transaction });
     await recordSupplierTransaction(
       {
         supplierId: po.supplierId,
@@ -386,6 +399,12 @@ export const recordPayment = async (actor, id, data) => {
     );
   });
   return getPurchase(actor, id);
+};
+
+/** Returns module: maal supplier ko wapas gaya (PO pehle se LOCK, usi transaction mein) -> PO ka baaki ghatao */
+export const applyPurchaseReturn = async (po, value, { transaction }) => {
+  const returnedValue = money(Number(po.returnedValue) + value);
+  await po.update({ returnedValue, paymentStatus: paymentStatusFor(Number(po.amountPaid), netTotal(po, returnedValue)) }, { transaction });
 };
 
 const listInclude = [

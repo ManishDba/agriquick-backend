@@ -35,7 +35,7 @@ export const purchaseReport = async (actor, f) => {
     ),
     query(`SELECT pp.method, COUNT(*)::int AS count, SUM(pp.amount) AS amount FROM purchase_payments pp WHERE pp.payment_date BETWEEN :from AND :to${shopFilter(scope, "pp.shop_id")} GROUP BY 1 ORDER BY 3 DESC`, r),
     // Aaj tak supplier ka baaki (aaya maal - diya paisa), cancel nahi
-    query(`SELECT COALESCE(SUM(GREATEST(po.received_value - po.amount_paid, 0)), 0) AS payable FROM purchase_orders po WHERE po.status <> 'CANCELLED'${shopFilter(scope, "po.shop_id")}`, r),
+    query(`SELECT COALESCE(SUM(GREATEST(po.received_value - po.returned_value - po.amount_paid, 0)), 0) AS payable FROM purchase_orders po WHERE po.status <> 'CANCELLED'${shopFilter(scope, "po.shop_id")}`, r),
   ]);
   const byR = new Map(received.map((x) => [x.period, x]));
   const byP = new Map(paid.map((x) => [x.period, x]));

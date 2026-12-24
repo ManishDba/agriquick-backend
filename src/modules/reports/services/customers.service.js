@@ -12,10 +12,10 @@ export const customerReport = async (actor, f) => {
   const scope = await reportScope(actor, f.shopId);
   const [orders, views] = await Promise.all([
     sequelize.query(
-      `SELECT o.customer_id AS "customerId", u.name, u.phone, u.email,
+      `SELECT o.customer_id AS "customerId", CASE WHEN o.customer_id IS NULL THEN 'Counter sale (walk-in)' ELSE u.name END AS name, u.phone, u.email,
               COUNT(*)::int AS orders, SUM(o.grand_total) AS purchases, SUM(o.amount_paid) AS paid,
-              SUM(GREATEST(o.grand_total - o.amount_paid, 0)) AS "orderDue", MAX(o.created_at) AS "lastOrderAt"
-       FROM orders o JOIN users u ON u.id = o.customer_id
+              SUM(GREATEST(o.grand_total - o.return_total - o.amount_paid, 0)) AS "orderDue", MAX(o.created_at) AS "lastOrderAt"
+       FROM orders o LEFT JOIN users u ON u.id = o.customer_id
        WHERE o.status IN (:saleStatuses) AND ${istRange("o.created_at")}${shopFilter(scope, "o.shop_id")}
        GROUP BY o.customer_id, u.name, u.phone, u.email`,
       { replacements: { from: f.from, to: f.to, shopId: scope.shopId, saleStatuses: SALE_STATUSES }, type: QueryTypes.SELECT }

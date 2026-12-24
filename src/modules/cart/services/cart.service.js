@@ -3,7 +3,7 @@ import sequelize from "../../../config/db.js";
 import AppError from "../../../core/AppError.js";
 import { CartItem } from "../models/index.js";
 import { LIMITS } from "../config/cart.options.js";
-import { resolveShoppingShop, loadVariantRows, allowsNegativeStock, packName, packState, maxQuantityFor, saleLine } from "./catalog.service.js";
+import { resolveShoppingShop, loadVariantRows, allowsNegativeStock, packName, packState, negativeOk, maxQuantityFor, saleLine } from "./catalog.service.js";
 
 // Customer ki cart: har (user + shop) ki alag, database mein (login ke baad bhi wahi).
 // Daam hamesha aaj ka shop daam (catalog.service); stock/band packs har baar dobara jaanche jaate hain.
@@ -19,7 +19,7 @@ const toLine = (item, row, allowNegative) => {
     return { id: item.id, variantId: item.variantId, productId: item.productId, quantity, issue: "unavailable", unitPrice: null, lineTotal: 0 };
   }
   const state = packState(row, allowNegative);
-  const issue = state !== "ok" ? state : !allowNegative && quantity > row.stock ? "low_stock" : null;
+  const issue = state !== "ok" ? state : !negativeOk(row, allowNegative) && quantity > row.stock ? "low_stock" : null;
   const calc = saleLine({ price: row.price, quantity, gstRate: row.gstRate, taxInclusive: row.taxInclusive });
   const lineTotal = calc.gross;
   const addedPrice = item.addedPrice === null ? null : money(item.addedPrice);
@@ -121,7 +121,7 @@ export const getCart = async (actor, { shopId }) => buildCart(actor.id, await re
 const checkStock = (row, quantity, allowNegative) => {
   const state = packState(row, allowNegative);
   if (state === "unavailable") throw new AppError("This product is not available", 409, { code: "PRODUCT_UNAVAILABLE" });
-  if (allowNegative) return;
+  if (negativeOk(row, allowNegative)) return;
   if (state === "out_of_stock") throw new AppError("Out of stock", 409, { code: "OUT_OF_STOCK" });
   if (quantity > row.stock) {
     throw new AppError("Not enough stock", 409, { code: "STOCK_INSUFFICIENT", params: { available: Math.floor(row.stock) } });

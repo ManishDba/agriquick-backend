@@ -11,6 +11,8 @@ import { notFound, errorHandler } from "./middlewares/errorHandler.js";
 import { logger, requestLogger } from "./core/logger.js";
 import { securityHeaders, checkProductionEnv } from "./core/security.js";
 import sequelize from "./config/db.js";
+import { customerSees, CUSTOMER_FEATURES } from "./config/features.js";
+import { optionalAuthenticate, moduleShopId, isCustomerRequest } from "./modules/authentication/middlewares/authenticate.js";
 
 // Production: galat / kam .env par shuru hi nahi (kya theek karna hai, saaf likha)
 const envProblems = checkProductionEnv();
@@ -57,9 +59,12 @@ app.get("/", (req, res) => {
 const enabledModules = loadModules(app); // function: abhi chalu modules (super admin ke switch samet)
 
 // Frontend ko pata chale ki kaunse features chalu hain
-app.get("/api/modules", (req, res) => {
+// (login user ki shop / guest ki site wali shop ke hisaab se; super admin ko sab)
+app.get("/api/modules", optionalAuthenticate, (req, res) => {
   res.set("Cache-Control", "no-store");
-  res.json({ success: true, modules: enabledModules() });
+  const shopId = moduleShopId(req);
+  const hidden = isCustomerRequest(req) ? Object.keys(CUSTOMER_FEATURES).filter((key) => !customerSees(key, shopId)) : []; // grahak ke app mein chhupa
+  res.json({ success: true, modules: enabledModules(shopId).filter((m) => !hidden.includes(m)), hidden });
 });
 
 app.use(notFound);

@@ -26,6 +26,7 @@ const PurchaseOrder = sequelize.define(
     gstTotal: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 },
     grandTotal: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 },
     receivedValue: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 }, // aaye maal ki keemat
+    returnedValue: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 }, // supplier ko wapas gaye maal ki keemat (returns module)
     amountPaid: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 },
     paymentStatus: { type: DataTypes.ENUM(...PAYMENT_STATUSES), allowNull: false, defaultValue: "UNPAID" },
     orderedAt: { type: DataTypes.DATE },

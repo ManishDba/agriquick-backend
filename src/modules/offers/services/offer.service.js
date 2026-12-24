@@ -1,5 +1,6 @@
 import { Op, UniqueConstraintError } from "sequelize";
 import AppError from "../../../core/AppError.js";
+import { isFeatureEnabledFor } from "../../../config/features.js";
 import { isPlatform } from "../../authentication/index.js";
 import { Shop } from "../../shops/index.js";
 import { todayInIndia } from "../../invoices/services/invoiceMath.js";
@@ -59,6 +60,7 @@ export const listOffers = async (actor, { shopId, scope, state, search, page = 1
 /** Customer / sab: is shop mein abhi chalu offers (platform-wide + shop ke) */
 export const activeOffers = async (actor, { shopId }) => {
   const id = shopId || actor.shopId || null;
+  if (!isFeatureEnabledFor({ role: actor.role, shopId: id }, "offers")) return { offers: [] }; // is shop ko offers module nahi diya
   const today = todayInIndia();
   const rows = await Offer.findAll({ where: { ...STATE_WHERE("active", today), [Op.or]: id ? [{ shopId: null }, { shopId: id }] : [{ shopId: null }] }, include, order: [["endsAt", "ASC"]], limit: 50 });
   return { offers: rows.map(serialize) };

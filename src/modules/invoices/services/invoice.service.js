@@ -53,7 +53,7 @@ export const createInvoiceForOrder = async (orderId, { transaction }) => {
   const [shop, items, customer] = await Promise.all([
     Shop.findByPk(order.shopId, { transaction }),
     OrderItem.findAll({ where: { orderId }, order: [["id", "ASC"]], transaction }),
-    User.findByPk(order.customerId, { attributes: ["email"], transaction }),
+    order.customerId ? User.findByPk(order.customerId, { attributes: ["email"], transaction }) : null,
   ]);
 
   const invoiceDate = todayInIndia();
@@ -74,6 +74,7 @@ export const createInvoiceForOrder = async (orderId, { transaction }) => {
       productName: i.productName,
       variantName: i.variantName,
       sku: i.sku,
+      batches: i.batches || null,
       quantity: i.quantity,
       unitPrice: money(i.unitPrice),
       taxInclusive: i.taxInclusive,
@@ -134,7 +135,7 @@ export const voidInvoiceForOrder = async (orderId, reason, { transaction }) => {
 // ---------- bahar bhejne layak ----------
 const fullInclude = [
   { model: InvoiceItem, as: "items" },
-  { model: Order, as: "order", attributes: ["id", "status", "paymentStatus"] },
+  { model: Order, as: "order", attributes: ["id", "status", "paymentStatus", "channel"] },
   { model: Shop, as: "shop", attributes: ["id", "name"] },
 ];
 
@@ -150,6 +151,7 @@ export const serialize = (inv) => ({
     orderNumber: inv.orderNumber,
     orderDate: inv.orderDate,
     status: inv.order?.status ?? null,
+    channel: inv.order?.channel ?? "online", // pos: counter bill
     paymentStatus: inv.order?.paymentStatus ?? null, // payments module ka (yahan copy nahi)
   },
   fulfillment: inv.fulfillment,
@@ -166,6 +168,7 @@ export const serialize = (inv) => ({
       productName: i.productName,
       variantName: i.variantName,
       sku: i.sku,
+      batches: i.batches || [],
       quantity: i.quantity,
       unitPrice: money(i.unitPrice),
       taxInclusive: i.taxInclusive,

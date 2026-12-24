@@ -14,7 +14,7 @@ import * as c from "../controllers/review.controller.js";
 const router = Router();
 
 // Public (guest bhi): sirf chhape hue reviews; login ho to apna (abhi chhupa) bhi
-router.get("/summary", validate(v.summaryQuery, "query"), c.summary);
+router.get("/summary", optionalAuthenticate, validate(v.summaryQuery, "query"), c.summary);
 router.get("/products/:productId", optionalAuthenticate, validateId("productId"), validate(v.productListQuery, "query"), c.productReviews);
 
 router.use(authenticate);
