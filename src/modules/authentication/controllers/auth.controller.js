@@ -14,6 +14,7 @@ export const getOptions = async (req, res) => {
     success: true,
     channels: config.enabledChannels,
     preferredChannel: config.preferredChannel,
+    ...(authConfig.google.enabled ? { googleClientId: authConfig.google.clientId } : {}),
     ...(authConfig.devLogin.enabled ? { devLogin: true } : {}),
   });
 };
@@ -38,6 +39,19 @@ export const devLogin = async (req, res) => {
   res.json({ success: true, user });
 };
 
+/** Login pura: cookie + user. Token sirf mobile/API clients ke liye body mein bhi (browser cookie use karta hai) */
+const sendSession = (req, res, { token, user }) => {
+  res.cookie(authConfig.cookie.name, token, cookieOptions());
+  const wantsToken = req.get("x-client-type") === "mobile";
+  res.json({ success: true, user, ...(wantsToken ? { token } : {}) });
+};
+
+export const googleLogin = async (req, res) => {
+  const session = await authService.googleLogin({ ...req.validated, shopId: req.shopId });
+  await auditLogin(session.user, "Google");
+  sendSession(req, res, session);
+};
+
 export const requestOtp = async (req, res) => {
   const result = await authService.requestLoginOtp({ ...req.validated, ip: req.ip, shopId: req.shopId });
   res.json({ success: true, message: "OTP bhej diya gaya hai", ...result });
@@ -54,12 +68,8 @@ export const verifyOtp = async (req, res) => {
     }
     throw err;
   }
-  const { token, user } = session;
-  await auditLogin(user, "OTP");
-  res.cookie(authConfig.cookie.name, token, cookieOptions());
-  // Token sirf mobile/API clients ke liye body mein bhi (browser cookie use karta hai)
-  const wantsToken = req.get("x-client-type") === "mobile";
-  res.json({ success: true, user, ...(wantsToken ? { token } : {}) });
+  await auditLogin(session.user, "OTP");
+  sendSession(req, res, session);
 };
 
 export const me = async (req, res) => {

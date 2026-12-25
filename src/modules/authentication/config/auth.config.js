@@ -50,6 +50,24 @@ export const authConfig = {
     },
     domain: "@agriquick.local",
   },
+  // "Sign in with Google" (sirf CUSTOMER). GOOGLE_CLIENT_ID khaali = band, button dikhta hi nahi.
+  // Client ID gupt nahi hai (browser mein jaati hai); client secret ki zaroorat nahi.
+  google: {
+    get clientId() {
+      return String(process.env.GOOGLE_CLIENT_ID || "").trim();
+    },
+    get enabled() {
+      return /^[\w.-]+\.apps\.googleusercontent\.com$/.test(this.clientId);
+    },
+    get misconfigured() {
+      return Boolean(this.clientId) && !this.enabled;
+    },
+    // GOOGLE_JWKS_URL sirf tests ke liye; production mein hamesha Google ki asli keys
+    get jwksUrl() {
+      const test = process.env.NODE_ENV !== "production" && process.env.GOOGLE_JWKS_URL;
+      return test || "https://www.googleapis.com/oauth2/v3/certs";
+    },
+  },
   // Payment gateway (Razorpay) verification ka demo CUSTOMER: ek tay email + tay OTP, koi email nahi jaata.
   // Production mein bhi chal sakta hai (reviewer live site par checkout karta hai) - kaam khatam hote hi
   // DEMO_LOGIN_ENABLED=false karo. OTP sirf backend .env mein; kabhi frontend / API response mein nahi.

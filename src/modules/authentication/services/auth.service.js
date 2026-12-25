@@ -9,6 +9,7 @@ import { loadUserContext, toPublicUser } from "./userContext.service.js";
 import { SELF_SIGNUP_ROLE } from "../config/rbac.defaults.js";
 import { authConfig } from "../config/auth.config.js";
 import { assertShopActive } from "./access.service.js";
+import { verifyGoogleToken } from "./googleToken.service.js";
 import { isDemoIdentifier, demoOtpRequestResponse, verifyDemoOtp } from "./demoLogin.service.js";
 import AppError from "../../../core/AppError.js";
 
@@ -153,6 +154,20 @@ const startSession = async (user) => {
   return { token: signAccessToken(user), user: toPublicUser(ctx) };
 };
 
+/** Naya CUSTOMER (OTP ya Google se pehchaan pakki hone ke BAAD hi bulao) */
+const createCustomer = async ({ shopId, language, ...fields }) => {
+  if (!allowSelfSignup()) throw noAccount();
+  const role = await Role.findOne({ where: { key: SELF_SIGNUP_ROLE } });
+  if (!role) throw new Error(`Role ${SELF_SIGNUP_ROLE} missing. Run: npm run db:setup`);
+  return User.create({
+    ...fields,
+    roleId: role.id,
+    shopId: await activeShopId(shopId), // customer kis shop se juda (shop admin apne customers dekh sake)
+    status: "active",
+    ...(language ? { language } : {}), // naya user: jis bhasha mein login kiya wahi
+  });
+};
+
 /** Step 2: OTP verify -> user (nahi hai to CUSTOMER banao) -> token */
 export const verifyLoginOtp = async ({ channel: channelName = "email", identifier: raw, code, language, shopId }) => {
   const { channel, identifier } = resolveChannel(channelName, raw);
@@ -164,18 +179,32 @@ export const verifyLoginOtp = async ({ channel: channelName = "email", identifie
 
   await verifyOtp({ identifier, channel: channel.name, code });
 
-  let user = existing;
+  const user = existing || (await createCustomer({ [channel.userField]: identifier, shopId, language }));
+  return startSession(user);
+};
+
+/** "Sign in with Google": Google ka token jaancho -> usi email ka CUSTOMER (nahi hai to banao) -> session */
+export const googleLogin = async ({ credential, language, shopId }) => {
+  if (!authConfig.google.enabled) throw channelUnavailable();
+  const { email, name } = await verifyGoogleToken(credential);
+
+  const findByEmail = () => User.findOne({ where: { email } });
+  let user = await findByEmail();
   if (!user) {
-    if (!allowSelfSignup()) throw noAccount();
-    const role = await Role.findOne({ where: { key: SELF_SIGNUP_ROLE } });
-    if (!role) throw new Error(`Role ${SELF_SIGNUP_ROLE} missing. Run: npm run db:setup`);
-    user = await User.create({
-      [channel.userField]: identifier,
-      roleId: role.id,
-      shopId: await activeShopId(shopId), // customer kis shop se juda (shop admin apne customers dekh sake)
-      status: "active",
-      ...(language ? { language } : {}), // naya user: jis bhasha mein login kiya wahi
-    });
+    try {
+      user = await createCustomer({ email, name, shopId, language });
+    } catch (error) {
+      // Do baar tap: doosri request ne abhi yahi account bana diya
+      if (error.name !== "SequelizeUniqueConstraintError") throw error;
+      user = await findByEmail();
+      if (!user) throw error;
+    }
+  }
+
+  // Admin / staff / delivery: sirf OTP (Google account chori ho to bhi admin tak raasta nahi)
+  const role = await Role.findByPk(user.roleId, { attributes: ["key"] });
+  if (role?.key !== SELF_SIGNUP_ROLE) {
+    throw new AppError("Please sign in with OTP for this account", 403, { code: "GOOGLE_CUSTOMER_ONLY" });
   }
   return startSession(user);
 };

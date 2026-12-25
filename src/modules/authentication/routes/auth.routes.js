@@ -2,7 +2,7 @@ import { Router } from "express";
 import validate, { validateId } from "../../../middlewares/validate.js";
 import { authenticate, optionalAuthenticate } from "../middlewares/authenticate.js";
 import { requireSuperAdmin } from "../middlewares/requireSuperAdmin.js";
-import { otpRequestLimiter, otpVerifyLimiter, otpTestLimiter } from "../middlewares/rateLimits.js";
+import { otpRequestLimiter, otpVerifyLimiter, otpTestLimiter, googleLoginLimiter } from "../middlewares/rateLimits.js";
 import * as v from "../validations/auth.validation.js";
 import * as auth from "../controllers/auth.controller.js";
 import { authConfig } from "../config/auth.config.js";
@@ -13,6 +13,7 @@ const router = Router();
 router.get("/options", auth.getOptions);
 router.post("/otp/request", otpRequestLimiter, validate(v.requestOtpValidator), auth.requestOtp);
 router.post("/otp/verify", otpVerifyLimiter, validate(v.verifyOtpValidator), auth.verifyOtp);
+router.post("/google", googleLoginLimiter, validate(v.googleLoginValidator), auth.googleLogin); // sirf CUSTOMER
 
 // ---- Logged-in user ----
 router.get("/me", authenticate, auth.me);
@@ -33,6 +34,10 @@ if (authConfig.devLogin.enabled) {
   console.warn(`[auth] DEV LOGIN chalu hai: ${authConfig.devLogin.domain} accounts + localhost se saare accounts bina OTP (production mein band)`);
   router.get("/dev/accounts", auth.listDemoAccounts);
   router.post("/dev/login", auth.devLogin);
+}
+
+if (authConfig.google.misconfigured) {
+  console.error("[auth] GOOGLE_CLIENT_ID sahi nahi (.apps.googleusercontent.com par khatam hona chahiye) - Google login BAND");
 }
 
 // ---- Razorpay verification demo customer (DEMO_LOGIN_ENABLED): sirf yaad dilana, route alag nahi ----

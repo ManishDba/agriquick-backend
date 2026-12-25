@@ -2,6 +2,12 @@
 
 All notable changes to the AgriQuick backend.
 
+## 2026-12-25 (sign in with Google)
+
+- **Sign in with Google** for customers: `POST /api/auth/google` with the ID token from Google's button. An existing customer with the same email is signed in; otherwise a customer account is created. OTP login is unchanged.
+- Staff, delivery partners and admins must use OTP (`403 GOOGLE_CUSTOMER_ONLY`). Emails Google does not own (not Gmail or Workspace) must also use OTP (`403 GOOGLE_USE_OTP`).
+- `GOOGLE_CLIENT_ID` turns it on; empty means off and the button is not shown. No client secret, no database change.
+
 ## 2026-12-25 (local app on the live database)
 
 - `npm run dev` now loads `.env.live-db.local` and uses the live Supabase database; `npm run dev:local-db` uses the local one. Tests, seeds and reset still read only `.env` (local database).

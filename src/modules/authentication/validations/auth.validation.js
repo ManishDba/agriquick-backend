@@ -32,6 +32,15 @@ export const verifyOtpValidator = (data) => {
   return { value: { ...value, code }, errors };
 };
 
+/** Google button ka ID token (JWT) */
+export const googleLoginValidator = (data) => {
+  const credential = str(data.credential);
+  const errors = {};
+  if (!credential || credential.length > 4096) errors.credential = "GOOGLE_TOKEN_INVALID";
+  const language = LANGUAGES.includes(data.language) ? data.language : undefined;
+  return { value: { credential, language }, errors };
+};
+
 // Kam se kam ek: themePreference ya language
 export const preferencesValidator = (data) => {
   const errors = {};
