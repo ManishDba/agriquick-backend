@@ -1,4 +1,5 @@
 import { Op, QueryTypes } from "sequelize";
+import { today } from "../../../core/validation.js";
 import sequelize from "../../../config/db.js";
 import { StockItem, StockBatch, StockMovement, InventorySetting } from "../models/index.js";
 import { resolveActorShop } from "../../shops/index.js";
@@ -212,7 +213,7 @@ export const applyStockMovement = (entry, { transaction } = {}) =>
           quantityChange: change,
           quantityBefore: running,
           quantityAfter: next,
-          movementDate: movementDate || new Date().toISOString().slice(0, 10),
+          movementDate: movementDate || today(),
           note,
           referenceType,
           referenceId,

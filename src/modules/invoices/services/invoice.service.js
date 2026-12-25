@@ -5,7 +5,7 @@ import { Invoice, InvoiceItem, InvoiceCounter } from "../models/index.js";
 import { Order, OrderItem } from "../../orders/index.js";
 import { Shop } from "../../shops/index.js";
 import { User, isPlatform } from "../../authentication/index.js";
-import { INVOICE_ORDER_STATUSES } from "../config/invoice.options.js";
+import { BULK_PDF_MAX, INVOICE_ORDER_STATUSES } from "../config/invoice.options.js";
 import { money, todayInIndia, financialYear, invoiceNumber, supplyTypeFor, splitGst, amountInWords } from "./invoiceMath.js";
 
 // Kaun kya:
@@ -228,7 +228,8 @@ export const generateInvoice = async (actor, { orderId }) => {
 // ---------- itihaas (list) ----------
 const escapeLike = (text) => text.replace(/[%_\\]/g, "\\$&");
 
-export const listInvoices = async (actor, { search, status, supplyType, from, to, shopId, page = 1, limit = 20 }) => {
+/** Pahunch + filters -> where (list aur bulk PDF dono: jo dikhe wahi file mein) */
+const filterWhere = (actor, { search, status, supplyType, from, to, shopId }) => {
   const scope = accessWhere(actor);
   if (!scope) throw new AppError("You do not have permission to do this", 403, { code: "PERMISSION_DENIED" });
   const where = { ...scope };
@@ -245,7 +246,24 @@ export const listInvoices = async (actor, { search, status, supplyType, from, to
       sequelize.where(sequelize.literal(`"Invoice"."buyer"->>'phone'`), { [Op.iLike]: like }),
     ];
   }
+  return where;
+};
 
+/** Bulk PDF: filter ke saare bill, purane pehle (shop -> tareekh -> number). Customer nahi: unke bill ek-ek karke */
+export const loadManyForPdf = async (actor, filters) => {
+  if (actor.role.scope === "self") throw new AppError("You do not have permission to do this", 403, { code: "PERMISSION_DENIED" });
+  const where = filterWhere(actor, filters);
+  const count = await Invoice.count({ where });
+  if (!count) throw new AppError("No invoices match these filters", 404, { code: "INVOICES_EMPTY" });
+  if (count > BULK_PDF_MAX) {
+    throw new AppError(`Too many invoices for one PDF (max ${BULK_PDF_MAX})`, 400, { code: "INVOICES_TOO_MANY", params: { count, max: BULK_PDF_MAX } });
+  }
+  const rows = await Invoice.findAll({ where, include: fullInclude, order: [["shopId", "ASC"], ["invoiceDate", "ASC"], ["id", "ASC"]] });
+  return rows.map(serialize);
+};
+
+export const listInvoices = async (actor, { page = 1, limit = 20, ...filters }) => {
+  const where = filterWhere(actor, filters);
   const [{ rows, count }, sums] = await Promise.all([
     Invoice.findAndCountAll({
       where,

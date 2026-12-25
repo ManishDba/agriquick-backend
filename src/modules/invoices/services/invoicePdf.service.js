@@ -42,15 +42,9 @@ const addressLines = (a) =>
     ? [a.address, a.landmark, [a.city, a.state, a.pincode].filter(Boolean).join(", ")].filter(Boolean)
     : [];
 
-/**
- * invoice = serialize() ka roop. Lautata hai Promise<Buffer>.
- */
-export const buildInvoicePdf = (invoice) => {
+/** Ek bill doc ke chalu page se banao. Ant mein iske pages likh diye jate hain (memory khaali; "Page 1 of N" har bill ka apna) */
+const drawInvoice = ({ doc, fonts, clean }, invoice) => {
     const title = invoice.seller.gstNumber ? "TAX INVOICE" : "INVOICE";
-    const { doc, fonts, clean, done } = createPdf(
-      { Title: `Invoice ${invoice.invoiceNumber}`, Author: invoice.seller.name, Subject: `Order ${invoice.order.orderNumber}` },
-      { bufferPages: true }
-    );
 
     const regular = (size = 9) => doc.font(fonts.regular).fontSize(size).fillColor("black");
     const bold = (size = 9) => doc.font(fonts.bold).fontSize(size).fillColor("black");
@@ -148,9 +142,11 @@ export const buildInvoicePdf = (invoice) => {
         case "total":
           return [num(item.lineTotal)];
         default:
-          return [item.productName, [item.variantName, item.sku && `SKU ${item.sku}`].filter(Boolean).join(" | "), batchText(item)];
+          return [item.productName, packText(item), batchText(item)];
       }
     };
+
+    const packText = (item) => [item.variantName, item.sku && `SKU ${item.sku}`].filter(Boolean).join(" | ");
 
     // Batch + expiry (khaad / dawai ke bill par zaroori): "Batch B12, Exp 31 Mar 2027"
     const batchText = (item) =>
@@ -161,8 +157,9 @@ export const buildInvoicePdf = (invoice) => {
       bold(8.5);
       const nameH = doc.heightOfString(clean(item.productName), { width: itemCol.width - 6 });
       regular(7);
-      const batchH = batchText(item) ? doc.heightOfString(clean(batchText(item)), { width: itemCol.width - 6 }) + 1 : 0;
-      const rowH = Math.max(24, nameH + 16 + batchH);
+      // Lamba SKU / batch kai line le sakta hai: asli unchai naapo, warna neeche ki lakeer upar chadhti hai
+      const smallH = (text) => (text ? doc.heightOfString(clean(text), { width: itemCol.width - 6 }) + 1 : 0);
+      const rowH = Math.max(24, 5 + nameH + smallH(packText(item)) + smallH(batchText(item)) + 4);
       if (y + rowH > BOTTOM) {
         doc.addPage();
         y = PAGE.margin;
@@ -236,6 +233,28 @@ export const buildInvoicePdf = (invoice) => {
       doc.text(`Page ${i - range.start + 1} of ${range.count}`, PAGE.margin, fy, { width: CONTENT, align: "right", lineBreak: false });
     }
 
-    doc.end();
-    return done;
+    doc.flushPages();
+};
+
+/** Ek bill. invoice = serialize() ka roop. Lautata hai Promise<Buffer>. */
+export const buildInvoicePdf = (invoice) => {
+  const pdf = createPdf(
+    { Title: `Invoice ${invoice.invoiceNumber}`, Author: invoice.seller.name, Subject: `Order ${invoice.order.orderNumber}` },
+    { bufferPages: true }
+  );
+  drawInvoice(pdf, invoice);
+  pdf.doc.end();
+  return pdf.done;
+};
+
+/** Kai bill ek PDF mein, har bill naye page se. Beech-beech mein server ko doosre kaam ke liye chhodta hai */
+export const buildInvoicesPdf = async (invoices) => {
+  const pdf = createPdf({ Title: `Invoices (${invoices.length})`, Author: "AgriQuick" }, { bufferPages: true });
+  for (const [i, invoice] of invoices.entries()) {
+    if (i) pdf.doc.addPage();
+    drawInvoice(pdf, invoice);
+    if (i % 5 === 4) await new Promise((resolve) => setImmediate(resolve));
+  }
+  pdf.doc.end();
+  return pdf.done;
 };

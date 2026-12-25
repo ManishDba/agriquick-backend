@@ -4,13 +4,14 @@ import KhataAccount from "./khataAccount.model.js";
 import { User } from "../../authentication/models/index.js";
 import { Order } from "../../orders/models/index.js";
 import { Payment } from "../../payments/models/index.js";
-import { ENTRY_KINDS, ENTRY_TYPES, KHATA_PAYMENT_METHODS } from "../config/khata.options.js";
+import { ENTRY_KINDS, ENTRY_TYPES, ENTRY_METHODS } from "../config/khata.options.js";
 
 // Khata ki ek entry (ledger line). Kabhi badli / mitayi nahi jati: galti = ulti entry (reversal).
 //   sourceKey unique -> wahi entry do baar nahi:
 //     "payment:12"  (payments module ka UDHAAR payment / refund)
 //     "req:<id>"    (form ka requestId: dobara submit)
 //     "reverse:34"  (entry 34 ki ulti, ek hi baar)
+//     "online:7"    (grahak ne online chukaya: khata_online_payments 7)
 //     "opening:5"   (account 5 ka purana baaki)
 const KhataEntry = sequelize.define(
   "KhataEntry",
@@ -23,7 +24,7 @@ const KhataEntry = sequelize.define(
     kind: { type: DataTypes.ENUM(...ENTRY_KINDS), allowNull: false },
     amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false }, // hamesha > 0 (type se + / -)
     dueDate: { type: DataTypes.DATEONLY }, // sirf debit: kab tak chukana
-    method: { type: DataTypes.ENUM(...KHATA_PAYMENT_METHODS) }, // sirf payment
+    method: { type: DataTypes.ENUM(...ENTRY_METHODS) }, // sirf payment
     transactionId: { type: DataTypes.STRING(100) },
     description: { type: DataTypes.STRING(200), allowNull: false },
     note: { type: DataTypes.STRING(500) },

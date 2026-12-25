@@ -11,7 +11,7 @@ import { User, isPlatform } from "../../authentication/index.js";
 import { todayInIndia } from "../../invoices/services/invoiceMath.js";
 import { getGateway } from "./gateways/index.js";
 import { gatewayForShop, checkoutOptionsForShop, assertCounterMethod, webhookGateways } from "./shopPaymentConfig.js";
-import { emitPaymentSuccess, emitPaymentCompleted } from "./paymentEvents.js";
+import { emitPaymentSuccess, emitPaymentCompleted, emitGatewayEvent } from "./paymentEvents.js";
 
 // Kaun kya:
 //   platform              -> sab
@@ -190,7 +190,7 @@ export const recordPayment = async (actor, data, { transaction: outer } = {}) =>
 export const getPaymentConfig = (shopId) => checkoutOptionsForShop(Number(shopId) || null);
 
 /** Shop ka online gateway (apna Razorpay / .env) - band ho to galti */
-const requireGateway = async (shopId) => {
+export const requireGateway = async (shopId) => {
   const options = await checkoutOptionsForShop(shopId);
   const gateway = options.online.enabled ? await gatewayForShop(shopId) : null;
   if (!gateway) throw new AppError("Online payment is not available", 409, { code: "ONLINE_PAYMENT_DISABLED" });
@@ -415,11 +415,13 @@ export const handleWebhook = async (gatewayName, rawBody, headers, body) => {
     else if (event.type === "payment.failed") paymentId = await failGatewayPayment({ gatewayOrderId: event.gatewayOrderId, reason: event.reason, shopId });
     else if (event.type === "refund.success" || event.type === "refund.failed") paymentId = await settleGatewayRefund({ ...event, shopId });
 
-    const handled = event.type !== "ignored" && paymentId;
+    // Order ka nahi: shayad doosre module ka (khata ka online payment)
+    const elsewhere = event.type !== "ignored" && !paymentId && (await emitGatewayEvent({ ...event, shopId }));
+    const handled = event.type !== "ignored" && (paymentId || elsewhere);
     // Record nahi mila: anjaana order, ya shop ke secret se doosri shop ka order (shop_mismatch)
     let result = event.type;
     if (event.type === "ignored") result = "unsupported_event";
-    else if (!paymentId) result = shopId && (await Payment.count({ where: { [Op.or]: [{ gatewayOrderId: event.gatewayOrderId || "-" }, { transactionId: event.gatewayRefundId || "-" }] } })) ? "shop_mismatch" : "record_not_found";
+    else if (!paymentId && !elsewhere) result = shopId && (await Payment.count({ where: { [Op.or]: [{ gatewayOrderId: event.gatewayOrderId || "-" }, { transactionId: event.gatewayRefundId || "-" }] } })) ? "shop_mismatch" : "record_not_found";
     await row.update({ status: handled ? "PROCESSED" : "IGNORED", result, paymentId, processedAt: new Date(), error: null });
     if (result === "shop_mismatch") logger.warn("Payment webhook ignored: event signed by another shop's secret", { eventId: row.eventId, eventType, shopId });
     return { received: true, event: event.type };

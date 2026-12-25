@@ -2,12 +2,32 @@
 
 All notable changes to the AgriQuick backend.
 
+## 2026-12-26 (customers pay their dues online)
+
+- **Pay now** for customers wherever their due amount is shown: account page, My payments, My dues and My khata. It lists every unpaid order and khata of the customer; each is paid on its own. A khata can be paid in full or in part (from ₹1). Shops without online payment show their UPI ID or "pay at the shop".
+- API: `POST /api/khata/accounts/:id/pay-online` (`{ amount? }`, default: all that is due), `/api/khata/online/verify`, `/api/khata/online/:paymentId/fail`. Only the khata's own customer. The khata is credited once, after the shop's gateway confirms the payment (browser or webhook). New error: `409 KHATA_NOTHING_DUE`.
+- `GET /api/collections/dues`: `orders[].shopId`.
+- Online khata payments are not refunded from the app: refund in the Razorpay dashboard, then correct the khata with an adjustment or reversal.
+- Fixed: between midnight and 5:30 AM (India), new khata entries, payments, stock movements and supplier entries were dated the day before, and today's date was refused.
+- **Deploy note:** new table `khata_online_payments` and new value `ONLINE` in `enum_khata_entries_method`. Run `node --env-file=<env> src/scripts/khata-online-table.js --live` before using this version; without it only online khata payment fails.
+
+## 2026-12-25 (thermal printing, frontend)
+
+- **Thermal print** next to every invoice's Print / Download buttons for staff: after a counter sale, in the invoice list, on the invoice and on the order. 80 mm (default) or 58 mm paper, remembered on each device. The receipt is in the app's language (Hindi or English) and its page is as long as the bill.
+- Uses the browser's print box, so the thermal printer must be installed on the device. No API or database change.
+
+## 2026-12-25 (all invoices in one PDF)
+
+- Invoices page: **Download all (PDF)** and **Print all** for shop admins (own shop) and the super admin (all shops or one). The file has every invoice matching the search and filters, not only the current page: oldest first, each on a new page, with its own page numbers.
+- `GET /api/invoices/pdf` takes the same filters as the list, plus `download=1`. Up to 300 invoices per file (`400 INVOICES_TOO_MANY`); no match is `404 INVOICES_EMPTY`. Customers: `403`. No database change.
+- Fixed: in invoice PDFs a long SKU no longer runs over the line below it.
+
 ## 2026-12-25 (MRP and % off)
 
 - Packs have an optional **MRP** (tax included), in the catalog and per shop (the shop's value wins). When the price to pay is lower, the store, cart, checkout and billing show the struck MRP, "% OFF" (rounded down) and the amount saved. Totals do not change.
 - API: `mrp`, `offPercent` on products, catalog, cart lines and billing; `cart.summary.mrpSaved`. New errors: `400 MRP_INVALID`, `400 SELLING_ABOVE_MRP`.
 - **Deploy note:** new nullable column `mrp NUMERIC(12,2)` on `product_variants` and `variant_shop_prices`. Already added to the live database; any other database needs it before this version starts.
-- The MRPs now in the live database are placeholders (price is 20% below them). Replace them with the MRP printed on each pack before customers see them.
+- MRP is empty until the shop enters the one printed on each pack; no % off is shown before that.
 
 ## 2026-12-25 (search by voice, search in Hindi)
 

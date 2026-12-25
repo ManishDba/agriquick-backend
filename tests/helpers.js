@@ -19,7 +19,7 @@ import { StockItem, StockBatch, StockMovement, InventorySetting } from "../src/m
 import { Order } from "../src/modules/orders/models/index.js";
 import { Invoice, InvoiceCounter } from "../src/modules/invoices/models/index.js";
 import { Payment, PaymentWebhookEvent } from "../src/modules/payments/models/index.js";
-import { KhataAccount, KhataEntry } from "../src/modules/khata/models/index.js";
+import { KhataAccount, KhataEntry, KhataOnlinePayment } from "../src/modules/khata/models/index.js";
 import { Reminder } from "../src/modules/collections/models/index.js";
 import { DeliveryPartner } from "../src/modules/delivery/models/index.js";
 import { removeProofFiles } from "../src/modules/delivery/services/proof.service.js";
@@ -50,6 +50,7 @@ export const cleanup = async () => {
   // Test reviews ki tasveer files (rows order / product / user ke saath cascade)
   await removeReviewFiles({ [Op.or]: [{ shopId: { [Op.in]: testShopsSql } }, { customerId: { [Op.in]: testUsersSql } }] });
   await Reminder.destroy({ where: { [Op.or]: [{ shopId: { [Op.in]: testShopsSql } }, { accountId: accountIds }] } }); // khate se PEHLE
+  await KhataOnlinePayment.destroy({ where: { accountId: accountIds } });
   await KhataEntry.update({ reversalOfId: null }, { where: { accountId: accountIds } });
   await KhataEntry.destroy({ where: { accountId: accountIds } });
   await KhataAccount.destroy({ where: { id: accountIds } });

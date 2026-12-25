@@ -12,6 +12,17 @@ export const emitPaymentSuccess = async (payload, options) => {
   for (const listener of listeners) await listener(payload, options);
 };
 
+// Gateway ka event jiska record payments table mein nahi (jaise khata ka online payment). Handler: uska tha -> true.
+//   onGatewayEvent(async ({ type, gatewayOrderId, gatewayPaymentId, amount, reason, shopId }) => true | false)
+const gatewayHandlers = [];
+export const onGatewayEvent = (handler) => {
+  gatewayHandlers.push(handler);
+};
+export const emitGatewayEvent = async (event) => {
+  for (const handler of gatewayHandlers) if (await handler(event)) return true;
+  return false;
+};
+
 // Paisa sach mein aaya / wapas gaya - kisi bhi raaste se (haath se, online gateway, gateway refund).
 // Suchna jaise kaam ke liye (khata ka hisaab onPaymentSuccess par hi rehta hai). Isi transaction mein.
 //   onPaymentCompleted(async ({ payment, order }, { transaction }) => { ... })   payment.type: payment | refund

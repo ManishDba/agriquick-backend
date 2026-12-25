@@ -1,4 +1,5 @@
 import { Op } from "sequelize";
+import { today } from "../../../core/validation.js";
 import sequelize from "../../../config/db.js";
 import Supplier from "../models/supplier.model.js";
 import SupplierTransaction, { TRANSACTION_TYPES } from "../models/supplierTransaction.model.js";
@@ -200,7 +201,7 @@ export const recordSupplierTransaction = async (entry, { transaction } = {}) => 
       shopId: supplier.shopId,
       type,
       amount: value,
-      entryDate: entryDate || new Date().toISOString().slice(0, 10),
+      entryDate: entryDate || today(),
       referenceType,
       referenceId,
       referenceNo,

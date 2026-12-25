@@ -12,6 +12,8 @@ export const ENTRY_TYPES = ["debit", "credit"];
 
 // Khata mein paisa kaise aaya (order wale payments, payments module mein hote hain)
 export const KHATA_PAYMENT_METHODS = ["CASH", "UPI", "CARD", "BANK_TRANSFER", "OTHER"];
+// Entry par: upar wale + ONLINE (grahak ne gateway se chukaya: apne aap, haath se darj nahi)
+export const ENTRY_METHODS = [...KHATA_PAYMENT_METHODS, "ONLINE"];
 
 export const ACCOUNT_STATUSES = ["active", "inactive"];
 

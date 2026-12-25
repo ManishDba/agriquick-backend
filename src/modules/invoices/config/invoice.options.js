@@ -12,3 +12,6 @@ export const INVOICE_ORDER_STATUSES = ["CONFIRMED", "PROCESSING", "READY", "OUT_
 
 // Bill ka samay: India (financial year April-March isi se)
 export const INVOICE_TIMEZONE = "Asia/Kolkata";
+
+// "Sab PDF": filter ke saare bill ek file mein, ek baar mein itne tak (server par bojh / file ka size)
+export const BULK_PDF_MAX = 300;

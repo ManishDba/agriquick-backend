@@ -189,6 +189,27 @@ test("PDF: inline / download, asli PDF, sirf pahunch wale", async () => {
   assert.equal((await pdf(u.dp.cookie, `/invoices/${ids.first.id}/pdf`)).status, 403);
 });
 
+test("bulk PDF: filter ke saare bill ek file mein; apni shop / platform; customer nahi", async () => {
+  const titles = (r) => r.buf.toString("latin1");
+  let res = await pdf(u.a.cookie, "/invoices/pdf?download=1");
+  assert.equal(res.status, 200);
+  assert.equal(res.type, "application/pdf");
+  assert.equal(res.disposition, 'attachment; filename="invoices-2.pdf"');
+  assert.ok(titles(res).includes("(Invoices \\(2\\))"));
+  assert.equal(titles(res).match(/\/Type \/Page\b(?!s)/g).length, 2); // har bill apna page
+  // Wahi filters jo list mein
+  assert.match((await pdf(u.a.cookie, "/invoices/pdf?supplyType=inter&page=9&limit=1")).disposition, /^inline; filename="invoices-1\.pdf"/);
+  assert.match((await pdf(u.s.cookie, `/invoices/pdf?shopId=${shopA.id}`)).disposition, /invoices-2/);
+  // Doosri shop ka admin shopId dekar bhi nahi; khaali -> 404
+  let bad = await u.b.get(`/invoices/pdf?shopId=${shopA.id}`);
+  assert.equal(bad.status, 404);
+  assert.equal(bad.data.code, "INVOICES_EMPTY");
+  assert.equal((await u.a.get("/invoices/pdf?from=kal")).data.errors.from, "DATE_INVALID");
+  assert.equal((await u.c.get("/invoices/pdf")).status, 403);
+  assert.equal((await u.dp.get("/invoices/pdf")).status, 403);
+  assert.equal((await api("/invoices/pdf")).status, 401);
+});
+
 test("order cancel -> bill void (number bacha); purane order ka bill haath se", async () => {
   const o = await order(u.c, [[ids.urea, 1]]);
   await confirm(o.id);

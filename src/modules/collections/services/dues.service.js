@@ -62,6 +62,7 @@ export const getDues = async (actor, { shopId, filter = "all", withinDays = 7, s
   const orderDue = orders.map((o) => ({
     id: o.id,
     orderNumber: o.orderNumber,
+    shopId: o.shopId,
     contactName: o.contactName,
     contactPhone: o.contactPhone,
     status: o.status,

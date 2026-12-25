@@ -65,7 +65,8 @@ export const parseDate = (raw) => {
 };
 
 /** Aaj ki tareekh (YYYY-MM-DD) */
-export const today = () => new Date().toISOString().slice(0, 10);
+// India ke samay se (UTC se raat 12 se 5:30 tak kal ki tareekh aati thi)
+export const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 
 /** "12" / 12 -> 12. Khaali -> null. Galat -> NaN (validator error dega) */
 export const optionalId = (v) => (v === undefined || v === null || v === "" ? null : Number(v));

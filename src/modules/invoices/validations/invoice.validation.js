@@ -29,5 +29,11 @@ export const listInvoicesQuery = (data) => {
   return { value: { search: search || null, status: status || null, supplyType: supplyType || null, from, to, shopId, page, limit }, errors };
 };
 
+/** GET /invoices/pdf: list wale hi filters (page/limit ka matlab nahi) + download */
+export const bulkPdfQuery = (data) => {
+  const { value, errors } = listInvoicesQuery({ ...data, page: undefined, limit: undefined });
+  return { value: { ...value, ...pdfQuery(data).value }, errors };
+};
+
 /** GET /invoices/:id/pdf?download=1 -> attachment (warna browser mein khule / print) */
 export const pdfQuery = (data) => ({ value: { download: data.download === "1" || data.download === "true" }, errors: {} });

@@ -107,6 +107,15 @@ export const entryValidator = (data) => {
   return { value: { kind, amount, entryDate, dueDate, method, transactionId, direction, description, note, requestId }, errors };
 };
 
+/** POST /accounts/:id/pay-online: { amount? } (na ho to poora baaki) */
+export const payOnlineValidator = (data) => {
+  const errors = {};
+  const given = data.amount !== undefined && data.amount !== null && data.amount !== "";
+  const amount = given ? parseAmount(data.amount) : null;
+  if (given && (amount === null || amount < 1)) errors.amount = "AMOUNT_INVALID"; // gateway: kam se kam 1 rupaya
+  return { value: { amount }, errors };
+};
+
 export const reverseValidator = (data) => {
   const errors = {};
   const reason = readText(data.reason, "reason", { min: 3, max: LIMITS.note, required: true, requiredCode: "REASON_REQUIRED" }, errors);
