@@ -25,6 +25,7 @@ const serialize = (shop, row, settings) => {
     shop: { id: shop.id, name: shop.name },
     saved: Boolean(row),
     checkoutCod: settings.checkoutCod,
+    codAdvancePercent: settings.codAdvancePercent,
     checkoutOnline: settings.checkoutOnline,
     counterMethods: settings.counterMethods,
     upiId: settings.upiId || null,
@@ -100,17 +101,22 @@ export const saveShopPaymentSettings = async (actor, shopId, input) => {
   return getShopPaymentSettings(shop.id);
 };
 
-/** Sirf COD chalu / band (gateway / secret ko chhuye bina). Dono tareeke band nahi ho sakte: grahak order hi na de paye */
-export const setCashOnDelivery = async (actor, shopId, enabled) => {
+/** COD chalu / band + kam se kam advance % (gateway / secret ko chhuye bina). Dono tareeke band nahi ho sakte: grahak order hi na de paye */
+export const setCashOnDelivery = async (actor, shopId, { enabled, advancePercent }) => {
   const shop = await shopOrFail(shopId);
   await sequelize.transaction(async (transaction) => {
     const row = await ShopPaymentSetting.findByPk(shop.id, { lock: transaction.LOCK.UPDATE, transaction });
     const { settings } = await loadShopPayment(shop.id, transaction);
-    if (!enabled && !(settings.checkoutOnline && gatewayFromSettings(settings, row))) {
+    const onlineReady = settings.checkoutOnline && gatewayFromSettings(settings, row);
+    const values = { checkoutCod: enabled, codAdvancePercent: advancePercent ?? settings.codAdvancePercent, updatedBy: actor.id };
+    if (enabled && values.codAdvancePercent > 0 && !onlineReady) {
+      throw new AppError("Turn on online payment to take an advance", 409, { code: "COD_ADVANCE_NEEDS_ONLINE" });
+    }
+    if (!enabled && !onlineReady) {
       throw new AppError("Turn on online payment before turning off cash on delivery", 409, { code: "COD_ONLY_METHOD" });
     }
-    if (row) await row.update({ checkoutCod: enabled, updatedBy: actor.id }, { transaction });
-    else await ShopPaymentSetting.create({ shopId: shop.id, checkoutCod: enabled, updatedBy: actor.id }, { transaction });
+    if (row) await row.update(values, { transaction });
+    else await ShopPaymentSetting.create({ shopId: shop.id, ...values }, { transaction });
   });
   return getShopPaymentSettings(shop.id);
 };

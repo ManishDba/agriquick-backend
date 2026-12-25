@@ -8,7 +8,8 @@ import { CartItem, assertCartReady, resolveShoppingShop, saleLine } from "../../
 import { reserveStock, releaseStock, applyStockMovement, returnReferenceStock } from "../../inventory/index.js";
 import { emitOrderStatusChange, emitOrderPlaced } from "./orderEvents.js";
 import { NEXT_STATUS, CUSTOMER_CANCEL, DISCOUNT_STATUSES, STOCK_OUT_STATUSES, ORDER_STATUSES, deliveryCharge } from "../config/order.options.js";
-import { assertCheckoutMethod } from "../../payments/services/shopPaymentConfig.js"; // halka module (import ka chakkar nahi)
+import { assertCheckoutMethod, codAdvanceFor } from "../../payments/services/shopPaymentConfig.js";
+import { advanceFor, advanceDue } from "./advance.js"; // halka module (import ka chakkar nahi)
 
 // Kaun kya:
 //   platform (SUPER_ADMIN)              -> sab orders dekhe/sambhale (?shopId= se filter)
@@ -98,7 +99,7 @@ const actionsFor = (actor, o) => {
   const manager = isManager(actor);
   const next = nextFor(o);
   return {
-    next: manager ? next.filter((s) => s !== "CANCELLED") : [],
+    next: manager && advanceDue(o) <= 0 ? next.filter((s) => s !== "CANCELLED") : [], // COD advance aane tak aage nahi
     cancel: money(o.amountPaid) <= 0 && (manager ? next.includes("CANCELLED") : o.customerId === actor.id && CUSTOMER_CANCEL.includes(o.status)),
     discount: manager && canDiscount(o),
   };
@@ -115,6 +116,8 @@ const serialize = (actor, o) => ({
   amountPaid: money(o.amountPaid),
   returnTotal: money(o.returnTotal), // wapas aaya maal
   amountDue: Math.max(0, money(o.grandTotal - o.returnTotal - o.amountPaid)),
+  advanceAmount: money(o.advanceAmount), // COD: pehle online
+  advanceDue: advanceDue(o),
   shop: o.shop ? { id: o.shop.id, name: o.shop.name, phone: o.shop.phone, city: o.shop.city } : null,
   customer: o.customer ? { id: o.customer.id, name: o.customer.name, email: o.customer.email, phone: o.customer.phone } : null,
   contactName: o.contactName,
@@ -224,6 +227,7 @@ export const placeOrder = async (actor, data) => {
 
     // Shop ne ye tareeka (COD / online) chalu rakha hai? (Super Admin > shop > Payment methods)
     await assertCheckoutMethod(shopId, data.paymentMethod, transaction);
+    const advancePercent = await codAdvanceFor(shopId, { paymentMethod: data.paymentMethod, fulfillment: data.fulfillment, percent: data.codAdvancePercent }, transaction);
     const cart = await assertCartReady(actor.id, shopId, { transaction });
     const shop = await Shop.findByPk(shopId, { transaction });
     const lines = cart.items;
@@ -248,6 +252,7 @@ export const placeOrder = async (actor, data) => {
         deliveryAddress: data.deliveryAddress,
         pickupAddress: data.fulfillment === "pickup" ? shopAddress(shop) : null,
         customerNote: data.note,
+        advanceAmount: advanceFor(totals.grandTotal, advancePercent),
         ...totals,
       },
       { transaction }
@@ -348,6 +353,8 @@ export const changeStatus = async (actor, id, { status, note }) => {
       throw new AppError("This status change is not allowed", 409, { code: "STATUS_CHANGE_NOT_ALLOWED", params: { from: order.status, to: status } });
     }
     if (status === "CANCELLED") return cancelInside(order, actor, note, transaction);
+    const advance = advanceDue(order);
+    if (advance > 0) throw new AppError("The advance for this cash on delivery order is not paid yet", 409, { code: "COD_ADVANCE_NOT_PAID", params: { amount: advance } });
     return applyStatus(order, status, actor, note, transaction);
   });
   return getOrder(actor, id);

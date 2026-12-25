@@ -56,7 +56,7 @@ export const saveShopSettings = async (req, res) => {
 };
 export const setShopCod = async (req, res) => {
   ownShop(req);
-  res.json({ success: true, ...(await shopPayments.setCashOnDelivery(req.user, req.params.shopId, req.validated.enabled)) });
+  res.json({ success: true, ...(await shopPayments.setCashOnDelivery(req.user, req.params.shopId, req.validated)) });
 };
 export const testShopGateway = async (req, res) => {
   ownShop(req);

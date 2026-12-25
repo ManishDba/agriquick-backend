@@ -52,7 +52,7 @@ export const addressUpdateValidator = (data) => addressValidator(data, { partial
 
 /**
  * POST /orders (cart se order):
- *   { shopId?, requestId, fulfillment, paymentMethod?, deliveryAddress?, billingSameAsDelivery?, billingAddress?, note? }
+ *   { shopId?, requestId, fulfillment, paymentMethod?, codAdvancePercent?, deliveryAddress?, billingSameAsDelivery?, billingAddress?, note? }
  * delivery -> deliveryAddress zaroori; billing = delivery (billingSameAsDelivery) ya alag
  * pickup   -> billingAddress zaroori (bill ke liye)
  */
@@ -68,6 +68,7 @@ export const placeOrderValidator = (data) => {
   if (!FULFILLMENT_TYPES.includes(fulfillment)) errors.fulfillment = "FULFILLMENT_INVALID";
   const paymentMethod = str(data.paymentMethod) || "cod";
   if (!PAYMENT_METHODS.includes(paymentMethod)) errors.paymentMethod = "PAYMENT_METHOD_INVALID";
+  const codAdvancePercent = Number(data.codAdvancePercent) || 0; // shop ke niyam: service (codAdvanceFor)
 
   let deliveryAddress = null;
   let billingAddress = null;
@@ -79,7 +80,7 @@ export const placeOrderValidator = (data) => {
   }
   const note = readText(data.note, "note", LIMITS.note, errors);
 
-  return { value: { shopId, requestId, fulfillment, paymentMethod, deliveryAddress, billingAddress, note }, errors };
+  return { value: { shopId, requestId, fulfillment, paymentMethod, codAdvancePercent, deliveryAddress, billingAddress, note }, errors };
 };
 
 /** POST /orders/:id/status: { status, note? } */

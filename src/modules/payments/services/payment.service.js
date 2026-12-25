@@ -11,6 +11,7 @@ import { User, isPlatform } from "../../authentication/index.js";
 import { todayInIndia } from "../../invoices/services/invoiceMath.js";
 import { getGateway } from "./gateways/index.js";
 import { gatewayForShop, checkoutOptionsForShop, assertCounterMethod, webhookGateways } from "./shopPaymentConfig.js";
+import { advanceDue } from "../../orders/services/advance.js";
 import { emitPaymentSuccess, emitPaymentCompleted, emitGatewayEvent } from "./paymentEvents.js";
 
 // Kaun kya:
@@ -205,17 +206,17 @@ const checkoutFor = (gateway, payment, order, actor) => ({
 });
 
 /**
- * Customer: online pay shuru. Baaki rakam ka ek PENDING record + gateway order.
+ * Customer: online pay shuru. Baaki rakam (ya part "advance": COD ka pehla hissa) ka ek PENDING record + gateway order.
  * Pehle se PENDING (wahi rakam) ho to wahi (dobara click se naya record / gateway order nahi).
  * Gateway ko call transaction ke BAAHAR (network): fail ho to record FAILED.
  */
-export const startOnlinePayment = async (actor, { orderId }) => {
+export const startOnlinePayment = async (actor, { orderId, part = "due" }) => {
   const shopOf = await Order.findByPk(orderId, { attributes: ["shopId"] });
   const gateway = await requireGateway(shopOf?.shopId ?? null);
   const prepared = await sequelize.transaction(async (transaction) => {
     const order = await lockOrder(actor, orderId, transaction);
     if (order.status === "CANCELLED") throw new AppError("This order is cancelled", 409, { code: "ORDER_CANCELLED" });
-    const due = amountDue(order);
+    const due = part === "advance" ? advanceDue(order) : amountDue(order);
     if (due <= 0) throw new AppError("Nothing is due on this order", 409, { code: "NOTHING_DUE" });
 
     const pending = await Payment.findOne({ where: { orderId: order.id, type: "payment", method: "ONLINE", status: "PENDING" }, transaction });
@@ -562,6 +563,8 @@ export const getOrderPayments = async (actor, orderId) => {
       returnTotal: money(order.returnTotal),
       amountPaid: money(order.amountPaid),
       amountDue: due,
+      advanceAmount: money(order.advanceAmount),
+      advanceDue: advanceDue(order),
     },
     payments: rows.map(serialize),
     actions: {

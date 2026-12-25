@@ -87,7 +87,7 @@ test("pahunch + config: bina login 401; delivery 403; customer payment darj / re
   assert.equal((await u.c.post("/payments", { orderId: 1, method: "CASH", amount: 1 })).status, 403);
   assert.equal((await u.c.post("/payments/1/refund", { amount: 1 })).status, 403);
   // Shop ki settings na hon to pehle jaisa: COD + online (.env mock) + saare counter tareeke, UPI nahi
-  assert.deepEqual((await u.c.get("/payments/config")).data.config, { cod: true, online: { enabled: true, gateway: "mock" }, upi: null, counterMethods: ["CASH", "UPI", "CARD", "BANK_TRANSFER", "UDHAAR"] });
+  assert.deepEqual((await u.c.get("/payments/config")).data.config, { cod: true, codAdvance: null, online: { enabled: true, gateway: "mock" }, upi: null, counterMethods: ["CASH", "UPI", "CARD", "BANK_TRANSFER", "UDHAAR"] });
 });
 
 test("haath se payment: validation (card number kabhi nahi), aadha -> PARTIALLY_PAID, baaki -> PAID", async () => {

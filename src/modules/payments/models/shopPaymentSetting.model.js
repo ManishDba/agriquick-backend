@@ -12,6 +12,7 @@ const ShopPaymentSetting = sequelize.define(
   {
     shopId: { type: DataTypes.INTEGER, primaryKey: true },
     checkoutCod: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+    codAdvancePercent: { type: DataTypes.SMALLINT, allowNull: false, defaultValue: 0 }, // COD (ghar delivery): kam se kam itna % pehle online; 0 = kuch nahi
     checkoutOnline: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
     counterMethods: { type: DataTypes.JSONB, allowNull: false, defaultValue: ["CASH", "UPI", "CARD", "BANK_TRANSFER", "UDHAAR"] },
     upiId: { type: DataTypes.STRING(100) },

@@ -9,10 +9,14 @@ import { isFeatureEnabled } from "../../../config/features.js";
 import { MANUAL_METHODS } from "../config/payment.options.js";
 
 export const GATEWAY_PROVIDERS = ["inherit", "razorpay", "off"];
-export const DEFAULT_SETTINGS = Object.freeze({ checkoutCod: true, checkoutOnline: true, counterMethods: [...MANUAL_METHODS], upiId: null, upiName: null, gatewayProvider: "inherit", gatewayKeyId: null });
+export const DEFAULT_SETTINGS = Object.freeze({ checkoutCod: true, codAdvancePercent: 0, checkoutOnline: true, counterMethods: [...MANUAL_METHODS], upiId: null, upiName: null, gatewayProvider: "inherit", gatewayKeyId: null });
 
 /** Darj hone wale tareeke: khata module is shop ko na diya ho to udhaar nahi */
 const counterMethodsOf = (shopId, settings) => settings.counterMethods.filter((m) => m !== "UDHAAR" || isFeatureEnabled("khata", shopId));
+
+// COD par pehle online: shop kam se kam tay karti hai, grahak usse zyada bhi chun sakta hai
+export const COD_ADVANCE_OPTIONS = [25, 50, 75];
+const codAdvanceOf = (settings) => (settings.codAdvancePercent > 0 ? { min: settings.codAdvancePercent, options: COD_ADVANCE_OPTIONS.filter((p) => p >= settings.codAdvancePercent) } : null);
 
 export const cipherContext = (shopId) => `shop-payment:${shopId}`;
 export const readSecrets = (row) => (row?.secretsCipher ? openJson(row.secretsCipher, cipherContext(row.shopId)) || {} : {});
@@ -47,6 +51,7 @@ export const checkoutOptionsForShop = async (shopId) => {
   const upiAccount = shopId ? await PaymentAccount.findOne({ where: { shopId, type: "UPI", status: "active", isDefault: true }, attributes: ["upiId", "holderName", "label"] }) : null;
   return {
     cod: settings.checkoutCod,
+    codAdvance: codAdvanceOf(settings), // null = pehle kuch nahi dena; { min, options }: ghar delivery wale COD par
     online: { enabled: Boolean(gateway), gateway: gateway?.name || null },
     upi: upiAccount ? { id: upiAccount.upiId, name: upiAccount.holderName || upiAccount.label } : settings.upiId ? { id: settings.upiId, name: settings.upiName || null } : null,
     counterMethods: counterMethodsOf(shopId, settings), // dukaan par darj hone wale (shop admin ka form)
@@ -64,6 +69,24 @@ export const assertCheckoutMethod = async (shopId, method, transaction) => {
   const { row, settings } = await loadShopPayment(shopId, transaction);
   if (method === "cod" && !settings.checkoutCod) throw disabled("PAYMENT_METHOD_DISABLED", "paymentMethod");
   if (method === "online" && (!settings.checkoutOnline || !gatewayFromSettings(settings, row))) throw disabled("ONLINE_PAYMENT_DISABLED", "paymentMethod");
+};
+
+/**
+ * COD ka advance %: ghar delivery + COD + shop ne advance rakha ho tabhi, warna 0.
+ * Grahak ne kam / kuch nahi chuna -> galti (chup-chaap badalte nahi); gateway band -> COD abhi nahi.
+ */
+export const codAdvanceFor = async (shopId, { paymentMethod, fulfillment, percent }, transaction) => {
+  if (paymentMethod !== "cod" || fulfillment !== "delivery") return 0;
+  const { row, settings } = await loadShopPayment(shopId, transaction);
+  const advance = codAdvanceOf(settings);
+  if (!advance) return 0;
+  if (!settings.checkoutOnline || !gatewayFromSettings(settings, row)) throw disabled("PAYMENT_METHOD_DISABLED", "paymentMethod");
+  if (!advance.options.includes(percent)) {
+    const err = new AppError(`Pay at least ${advance.min}% online for cash on delivery`, 409, { code: "COD_ADVANCE_REQUIRED", params: { min: advance.min } });
+    err.details = { codAdvancePercent: "COD_ADVANCE_REQUIRED" };
+    throw err;
+  }
+  return percent;
 };
 
 /** Dukaan par darj karte waqt: tareeka is shop mein chalu hai? */

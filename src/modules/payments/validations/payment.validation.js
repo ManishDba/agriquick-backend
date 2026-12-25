@@ -1,5 +1,6 @@
 // Payment validators: (data) => { value, errors }
 import { str, optionalId, isId, pageParams, parseAmount, parseDate, today } from "../../../core/validation.js";
+import { COD_ADVANCE_OPTIONS } from "../services/shopPaymentConfig.js";
 import { MANUAL_METHODS, PAYMENT_METHODS, REFERENCE_REQUIRED, RECORD_TYPES, RECORD_STATUSES, LIMITS } from "../config/payment.options.js";
 
 const REQUEST_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -72,7 +73,9 @@ export const onlineStartValidator = (data) => {
   const errors = {};
   const orderId = optionalId(data.orderId);
   if (!isId(orderId)) errors.orderId = "ORDER_INVALID";
-  return { value: { orderId }, errors };
+  const part = str(data.part) || "due"; // due: poora baaki; advance: COD ka pehla hissa
+  if (!["due", "advance"].includes(part)) errors.part = "FIELD_INVALID";
+  return { value: { orderId, part }, errors };
 };
 
 /** POST /payments/online/verify: gateway checkout ka jawab */
@@ -153,8 +156,13 @@ export const shopPaymentSettingsValidator = (data) => {
   return { value: { checkoutCod, checkoutOnline, counterMethods: counterMethods || [], upiId, upiName, gateway }, errors };
 };
 
-/** PATCH /payments/shops/:shopId/cod: { enabled } */
-export const codValidator = (data) => ({ value: { enabled: data.enabled }, errors: typeof data.enabled === "boolean" ? {} : { enabled: "FIELD_INVALID" } });
+/** PATCH /payments/shops/:shopId/cod: { enabled, advancePercent? } - advancePercent: 0 | 25 | 50 | 75 (na ho to jo pehle tha) */
+export const codValidator = (data) => {
+  const errors = {};
+  if (typeof data.enabled !== "boolean") errors.enabled = "FIELD_INVALID";
+  if (data.advancePercent !== undefined && ![0, ...COD_ADVANCE_OPTIONS].includes(data.advancePercent)) errors.advancePercent = "COD_ADVANCE_INVALID";
+  return { value: { enabled: data.enabled, advancePercent: data.advancePercent }, errors };
+};
 
 /** POST /payments/shops/:shopId/settings/test-gateway: { provider?, keyId?, keySecret?, webhookSecret? } */
 export const shopGatewayTestValidator = (data) => {

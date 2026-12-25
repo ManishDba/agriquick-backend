@@ -24,6 +24,7 @@ const Order = sequelize.define(
     paymentMethod: { type: DataTypes.ENUM(...PAYMENT_METHODS), allowNull: false, defaultValue: "cod" },
     paymentStatus: { type: DataTypes.ENUM(...PAYMENT_STATUSES), allowNull: false, defaultValue: "PENDING" },
     amountPaid: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 }, // payments - refunds (payments module)
+    advanceAmount: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 }, // COD: itna pehle online (0 = nahi); aane tak order confirm nahi
     contactName: { type: DataTypes.STRING(150), allowNull: false },
     contactPhone: { type: DataTypes.STRING(20), allowNull: false },
     billingAddress: { type: DataTypes.JSONB, allowNull: false }, // { name, phone, address, landmark, city, state, pincode }

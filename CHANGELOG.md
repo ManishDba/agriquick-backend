@@ -2,6 +2,14 @@
 
 All notable changes to the AgriQuick backend.
 
+## 2026-12-26 (cash on delivery with an advance)
+
+- Shop settings > Shop rules: with **Cash on delivery** on, the shop chooses the minimum advance for home delivery: 25%, 50%, 75% or none. Turning it on there starts at 25% when online payment is on.
+- Checkout: the customer picks 25%, 50% or 75% (not below the shop's minimum), pays it online, and the rest is cash on delivery. The amount is rounded up to a whole rupee. Shop pickup is unchanged.
+- The shop cannot confirm the order until the advance is paid (online, or recorded at the shop). The customer can retry, or pay in full, from the order page.
+- API: `PATCH /api/payments/shops/:id/cod` takes `advancePercent` (0, 25, 50, 75); `config.codAdvance` (`{ min, options }` or null); `POST /api/orders` takes `codAdvancePercent`; `POST /api/payments/online` takes `part: "advance"`; orders have `advanceAmount`, `advanceDue`. New errors: `COD_ADVANCE_REQUIRED`, `COD_ADVANCE_NOT_PAID`, `COD_ADVANCE_NEEDS_ONLINE`, `COD_ADVANCE_INVALID`.
+- **Deploy note:** new columns `shop_payment_settings.cod_advance_percent` and `orders.advance_amount` (both default 0). Run `node --env-file=<env> src/scripts/cod-advance-columns.js --live` BEFORE this version starts: without them orders and payment settings fail.
+
 ## 2026-12-26 (customers pay their dues online)
 
 - **Pay now** for customers wherever their due amount is shown: account page, My payments, My dues and My khata. It lists every unpaid order and khata of the customer; each is paid on its own. A khata can be paid in full or in part (from ₹1). Shops without online payment show their UPI ID or "pay at the shop".
