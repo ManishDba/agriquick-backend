@@ -2,6 +2,18 @@
 
 All notable changes to the AgriQuick backend.
 
+## 2026-12-25 (MRP and % off)
+
+- Packs have an optional **MRP** (tax included), in the catalog and per shop (the shop's value wins). When the price to pay is lower, the store, cart, checkout and billing show the struck MRP, "% OFF" (rounded down) and the amount saved. Totals do not change.
+- API: `mrp`, `offPercent` on products, catalog, cart lines and billing; `cart.summary.mrpSaved`. New errors: `400 MRP_INVALID`, `400 SELLING_ABOVE_MRP`.
+- **Deploy note:** new nullable column `mrp NUMERIC(12,2)` on `product_variants` and `variant_shop_prices`. Already added to the live database; any other database needs it before this version starts.
+- The MRPs now in the live database are placeholders (price is 20% below them). Replace them with the MRP printed on each pack before customers see them.
+
+## 2026-12-25 (search by voice, search in Hindi)
+
+- Every search box has a microphone button (customer store: Hindi or English, by the app language; staff pages: English letters, matching how names are stored). It uses the browser's speech recognition: free, no key. Hidden in browsers without it (Firefox).
+- `GET /api/cart/catalog?search=` now understands Hindi and Hinglish words, brand and category names, several words together, and product names spelled by sound ("कोराजन" finds Coragen). Word list: `src/modules/cart/config/searchWords.js`.
+
 ## 2026-12-25 (sign in with Google)
 
 - **Sign in with Google** for customers: `POST /api/auth/google` with the ID token from Google's button. An existing customer with the same email is signed in; otherwise a customer account is created. OTP login is unchanged.

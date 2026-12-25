@@ -13,6 +13,7 @@ const VariantShopPrice = sequelize.define(
     shopId: { type: DataTypes.INTEGER, allowNull: false },
     purchasePrice: { type: DataTypes.DECIMAL(12, 2) }, // khaali -> global wala
     sellingPrice: { type: DataTypes.DECIMAL(12, 2) }, // khaali -> global wala
+    mrp: { type: DataTypes.DECIMAL(12, 2) }, // khaali -> global wala
     // Global product par shop ka scan kiya barcode (catalog mein barcode na ho ya packet par doosra ho)
     barcode: { type: DataTypes.STRING(64) },
     isAvailable: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },

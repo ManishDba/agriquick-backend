@@ -151,7 +151,7 @@ test("jodna: validation, band/doosri shop/stock ki jaanch, dobara jodne par maat
   assert.equal(urea.variantName, "45 kg");
   assert.equal(urea.maxQuantity, 8);
   // 840 (GST shamil) + 1000 (+18% upar se)
-  assert.deepEqual(summary, { itemCount: 2, totalQuantity: 4, subtotal: 1840, gstIncluded: 40, gstExtra: 180, total: 2020, issues: 0 });
+  assert.deepEqual(summary, { itemCount: 2, totalQuantity: 4, subtotal: 1840, gstIncluded: 40, gstExtra: 180, total: 2020, mrpSaved: 0, issues: 0 });
   assert.equal(ready, true);
   ids.ureaLine = urea.id;
   ids.dapLine = items.find((l) => l.variantId === ids.dap).id;

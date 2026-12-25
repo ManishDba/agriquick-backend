@@ -44,6 +44,8 @@ const productRows = async (shopId, variantIds) => {
         sku: r.sku,
         image: r.image,
         price: r.price,
+        mrp: r.mrp,
+        offPercent: r.offPercent,
         sellable: r.sellable,
         available: Math.max(0, Math.floor(state.sellable - reserved)),
         allowNegative,

@@ -9,6 +9,7 @@ import { isPlatform, canSeeShared, canEditShared, sharedVisibleWhere } from "../
 import { saveImage, removeFile } from "../../../core/storage.js";
 import { slugify } from "../../../core/slug.js";
 import AppError from "../../../core/AppError.js";
+import { isAboveMrp, mrpOffer } from "../../../core/pricing.js";
 import { LIMITS, GENERATED_IMAGE_LICENSES, isGeneratedImage } from "../config/product.options.js";
 
 // Kaun kya (categories/brands jaisa global + shop):
@@ -35,7 +36,9 @@ const packLabel = (packSize, unit) => `${Number(packSize)} ${unit}`;
 
 const serializeVariant = (v, product, shopId) => {
   const own = shopId && product.shopId === null ? v.shopPrices?.find((p) => p.shopId === shopId) : null;
-  const base = { purchasePrice: v.purchasePrice == null ? null : money(v.purchasePrice), sellingPrice: v.sellingPrice == null ? null : money(v.sellingPrice) };
+  const base = { purchasePrice: v.purchasePrice == null ? null : money(v.purchasePrice), sellingPrice: v.sellingPrice == null ? null : money(v.sellingPrice), mrp: v.mrp == null ? null : money(v.mrp) };
+  const sellingPrice = own?.sellingPrice != null ? money(own.sellingPrice) : base.sellingPrice;
+  const mrp = own?.mrp != null ? money(own.mrp) : base.mrp;
   return {
     id: v.id,
     name: v.name || packLabel(v.packSize, product.unit),
@@ -46,7 +49,9 @@ const serializeVariant = (v, product, shopId) => {
     status: v.status,
     // Actor ko lagne wala daam (shop ka apna ho to wahi)
     purchasePrice: own?.purchasePrice != null ? money(own.purchasePrice) : base.purchasePrice,
-    sellingPrice: own?.sellingPrice != null ? money(own.sellingPrice) : base.sellingPrice,
+    sellingPrice,
+    mrp,
+    offPercent: mrpOffer({ mrp, price: sellingPrice, gstRate: product.gstRate, taxInclusive: product.taxInclusive }).offPercent,
     available: own ? own.isAvailable : true,
     priceSet: (own?.sellingPrice ?? v.sellingPrice) != null, // daam tay nahi -> bikta nahi
     catalogPrice: base, // global catalog ka daam
@@ -118,6 +123,12 @@ const requireShopPrices = (variants, shopId) => {
     if (v.sellingPrice == null) throw fieldError(400, "SELLING_PRICE_INVALID", `variants.${i}.sellingPrice`);
   });
 };
+
+/** Bikri daam (GST samet) MRP se upar nahi ho sakta. variants: { sellingPrice, mrp } */
+const requireWithinMrp = (variants, { gstRate, taxInclusive }) =>
+  variants.forEach((v, i) => {
+    if (isAboveMrp({ mrp: v.mrp, price: v.sellingPrice, gstRate, taxInclusive })) throw fieldError(400, "SELLING_ABOVE_MRP", `variants.${i}.sellingPrice`);
+  });
 
 const findVisible = async (actor, id, transaction) => {
   const product = await Product.findByPk(id, { transaction });
@@ -239,6 +250,7 @@ const variantRow = (v, i, product) => ({
   barcode: v.barcode,
   purchasePrice: v.purchasePrice,
   sellingPrice: v.sellingPrice,
+  ...(v.mrp === undefined ? {} : { mrp: v.mrp }), // nahi bheja: purana rahe
   status: v.status,
   sortOrder: i,
 });
@@ -268,6 +280,7 @@ export const createProduct = async (actor, data) => {
   const id = await sequelize.transaction(async (transaction) => {
     await checkRefs(data, shopId, transaction);
     requireShopPrices(data.variants, shopId);
+    requireWithinMrp(data.variants, data);
     const variants = await prepareVariants(data.variants, { name: data.name, unit: data.unit, shopId }, transaction);
     const product = await Product.create(
       {
@@ -315,6 +328,7 @@ export const updateProduct = async (actor, id, changes) => {
         if (v.id && !byId.has(v.id)) throw fieldError(400, "VARIANT_NOT_FOUND", `variants.${i}.id`);
       });
       requireShopPrices(variants, product.shopId);
+      requireWithinMrp(variants.map((v) => ({ ...v, mrp: v.mrp === undefined ? byId.get(v.id)?.mrp : v.mrp })), product);
       await prepareVariants(variants, { name: product.name, unit: product.unit, shopId: product.shopId, productId: product.id }, transaction);
 
       const keep = new Set(variants.filter((v) => v.id).map((v) => v.id));
@@ -337,7 +351,7 @@ export const setProductStatus = async (actor, id, status) => {
 };
 
 /** Shop admin: global product ke ek variant ka apni shop ka daam / milta hai ya nahi */
-export const setShopPrice = async (actor, productId, variantId, { purchasePrice, sellingPrice, isAvailable }) => {
+export const setShopPrice = async (actor, productId, variantId, { purchasePrice, sellingPrice, mrp, isAvailable }) => {
   if (isPlatform(actor)) throw new AppError("Shop prices are set by shop admins", 403, { code: "SHOP_PRICE_SHOP_ONLY" });
   const product = await findVisible(actor, productId);
   if (product.shopId !== null) {
@@ -347,8 +361,12 @@ export const setShopPrice = async (actor, productId, variantId, { purchasePrice,
   if (!variant) throw new AppError("Variant not found", 404, { code: "VARIANT_NOT_FOUND" });
 
   const shopId = Number(actor.shopId);
+  const old = await VariantShopPrice.findOne({ where: { variantId: variant.id, shopId }, attributes: ["mrp"] });
+  // Jo daam sach mein lagega (apna, warna catalog) usi par jaanch
+  const effective = { price: sellingPrice ?? variant.sellingPrice, mrp: (mrp === undefined ? old?.mrp : mrp) ?? variant.mrp, gstRate: product.gstRate, taxInclusive: product.taxInclusive };
+  if (isAboveMrp(effective)) throw fieldError(400, "SELLING_ABOVE_MRP", "sellingPrice");
   const [row] = await VariantShopPrice.findOrCreate({ where: { variantId: variant.id, shopId }, defaults: { variantId: variant.id, shopId } });
-  await row.update({ purchasePrice, sellingPrice, isAvailable });
+  await row.update({ purchasePrice, sellingPrice, isAvailable, ...(mrp === undefined ? {} : { mrp }) });
   return getProduct(actor, product.id);
 };
 

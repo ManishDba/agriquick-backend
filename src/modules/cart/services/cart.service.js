@@ -36,6 +36,9 @@ const toLine = (item, row, allowNegative) => {
     category: row.categoryId ? { id: row.categoryId, name: row.categoryName } : null,
     image: row.image,
     unitPrice: row.price,
+    mrp: row.mrp, // null = chhoot nahi
+    offPercent: row.offPercent,
+    lineSaved: money(row.saved * quantity),
     addedPrice,
     priceChanged: addedPrice !== null && addedPrice !== row.price,
     quantity,
@@ -74,6 +77,7 @@ const cartFromItems = async (items, shopId, transaction) => {
       gstIncluded: money(buyable.reduce((s, l) => s + l.gstIncluded, 0)), // daam ke andar ka GST (jaankari)
       gstExtra, // upar se lagne wala GST (tax-exclusive products)
       total: money(subtotal + gstExtra),
+      mrpSaved: money(buyable.reduce((s, l) => s + l.lineSaved, 0)), // MRP se kitna bacha
       issues,
     },
     ready: lines.length > 0 && issues === 0, // checkout ho sakta hai

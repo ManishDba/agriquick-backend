@@ -12,6 +12,14 @@ const readId = (raw, field, code, errors) => {
   return id;
 };
 
+/** MRP: bheja hi nahi -> undefined (purana rahe), khaali -> null (hatao), galat -> NaN */
+const readMrp = (raw) => {
+  if (raw === undefined) return undefined;
+  if (raw === null || str(String(raw)) === "") return null;
+  const n = parseAmount(raw);
+  return n === null || n <= 0 ? NaN : n;
+};
+
 /** Ek variant (pack size). i = list mein jagah (error path ke liye) */
 const readVariant = (raw, i, errors) => {
   const v = raw && typeof raw === "object" ? raw : {};
@@ -41,10 +49,13 @@ const readVariant = (raw, i, errors) => {
   const purchasePrice = purchaseGiven ? parseAmount(v.purchasePrice) : null;
   if (purchaseGiven && (purchasePrice === null || purchasePrice < 0)) at("purchasePrice", "PURCHASE_PRICE_INVALID");
 
+  const mrp = readMrp(v.mrp);
+  if (Number.isNaN(mrp)) at("mrp", "MRP_INVALID");
+
   const status = v.status === undefined ? "active" : v.status;
   if (!PRODUCT_STATUSES.includes(status)) at("status", "STATUS_INVALID");
 
-  return { id, packSize, name: name || null, sku: sku || null, barcode: barcode || null, sellingPrice, purchasePrice, status };
+  return { id, packSize, name: name || null, sku: sku || null, barcode: barcode || null, sellingPrice, purchasePrice, mrp, status };
 };
 
 /** Product ke fields. partial = update (sirf bheji gayi) */
@@ -155,8 +166,10 @@ export const shopPriceValidator = (data) => {
   const value = {
     sellingPrice: read("sellingPrice", "SELLING_PRICE_INVALID"),
     purchasePrice: read("purchasePrice", "PURCHASE_PRICE_INVALID"),
+    mrp: readMrp(data.mrp),
     isAvailable: data.isAvailable === undefined ? true : data.isAvailable,
   };
+  if (Number.isNaN(value.mrp)) errors.mrp = "MRP_INVALID";
   if (typeof value.isAvailable !== "boolean") errors.isAvailable = "AVAILABLE_INVALID";
   return { value, errors };
 };

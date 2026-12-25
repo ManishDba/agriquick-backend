@@ -5,9 +5,11 @@ import { Product, ProductImage } from "../../products/index.js";
 import { InventorySetting, expiredQtySql } from "../../inventory/index.js";
 import { descendantIds } from "../../categories/index.js";
 import AppError from "../../../core/AppError.js";
+import { mrpOffer } from "../../../core/pricing.js";
 import { CUSTOMER_FEATURES, customerSees, isFeatureEnabled } from "../../../config/features.js";
 import { CartItem, WishlistItem } from "../models/index.js";
 import { LIMITS } from "../config/cart.options.js";
+import { searchTermGroups } from "./searchTerms.service.js";
 
 // Customer ki taraf se shop ka maal: ek hi jagah se daam + stock + bikta hai ya nahi.
 // Cart, wishlist aur catalog teeno isi se (niyam ek jagah):
@@ -65,7 +67,7 @@ const variantSql = (filter) => `
          b.id AS "brandId", b.name AS "brandName", c.id AS "categoryId", c.name AS "categoryName",
          (SELECT i.url FROM product_images i WHERE i.product_id = p.id ORDER BY i.sort_order, i.id LIMIT 1) AS image,
          (SELECT i.alt_text FROM product_images i WHERE i.product_id = p.id ORDER BY i.sort_order, i.id LIMIT 1) AS "imageAlt",
-         COALESCE(sp.selling_price, v.selling_price) AS price,
+         COALESCE(sp.selling_price, v.selling_price) AS price, COALESCE(sp.mrp, v.mrp) AS mrp,
          (COALESCE(sp.is_available, TRUE) AND ${CARRIED} AND ${PRICED}) AS "shopAvailable",
          ${CARRIED} AS carried,
          ${STOCK} AS stock, ${EXPIRED} AS expired
@@ -95,6 +97,7 @@ export const loadVariantRows = async (shopId, { variantIds, productIds }, transa
     packSize: Number(r.packSize),
     gstRate: Number(r.gstRate),
     price: money(r.price),
+    ...mrpOffer(r), // mrp, saved, offPercent (daam MRP se kam ho tabhi)
     stock: qty(r.stock),
     expired: qty(r.expired),
     sellable: r.productStatus === "active" && r.variantStatus === "active" && r.shopAvailable,
@@ -165,6 +168,9 @@ export const productCards = async (shopId, userId, productIds) => {
           name: packName(r),
           packSize: r.packSize,
           price: r.price,
+          mrp: r.mrp, // null = chhoot nahi
+          saved: r.saved,
+          offPercent: r.offPercent,
           stock: customerSees("stock_count", shopId) ? Math.max(0, r.stock) : null, // null = ginti nahi dikhani (state hi kaafi)
           state: packState(r, allowNegative),
           maxQuantity: maxQuantityFor(r, allowNegative),
@@ -211,6 +217,11 @@ const ORDER = {
   newest: "p.created_at DESC",
 };
 
+/** Khoj ka ek shabd: product, brand, category ya upar wali category ke naam mein */
+const wordIn = (key) => `(p.name ILIKE :${key}
+  OR EXISTS (SELECT 1 FROM brands sb WHERE sb.id = p.brand_id AND sb.name ILIKE :${key})
+  OR EXISTS (SELECT 1 FROM categories sc LEFT JOIN categories sr ON sr.id = sc.parent_id WHERE sc.id = p.category_id AND (sc.name ILIKE :${key} OR sr.name ILIKE :${key})))`;
+
 export const listCatalog = async (actor, { shopId: rawShopId, search, categoryIds = [], brandIds = [], sort, inStock, page, limit }) => {
   const shopId = await resolveShoppingShop(actor, rawShopId);
   const replacements = { shopId, limit, offset: (page - 1) * limit };
@@ -220,7 +231,13 @@ export const listCatalog = async (actor, { shopId: rawShopId, search, categoryId
   where.push(`EXISTS (SELECT 1 ${SELLABLE_PACK}${stockRule})`); // kam se kam ek bikne wala pack
   if (search) {
     replacements.search = `%${escapeLike(search)}%`;
-    where.push(`(p.name ILIKE :search OR EXISTS (SELECT 1 FROM product_variants x WHERE x.product_id = p.id AND (x.sku ILIKE :search OR x.barcode ILIKE :search)))`);
+    // Jaisa likha waisa (naam / SKU / barcode), ya samajhkar: Hindi, Hinglish, brand, category (searchTerms)
+    const groups = await searchTermGroups(search);
+    const understood = groups.map((words, i) => {
+      words.forEach((w, j) => (replacements[`w${i}_${j}`] = `%${escapeLike(w)}%`));
+      return `(${words.map((_, j) => wordIn(`w${i}_${j}`)).join(" OR ")})`;
+    });
+    where.push(`(p.name ILIKE :search OR EXISTS (SELECT 1 FROM product_variants x WHERE x.product_id = p.id AND (x.sku ILIKE :search OR x.barcode ILIKE :search))${understood.length ? ` OR (${understood.join(" AND ")})` : ""})`);
   }
   if (categoryIds.length) {
     const all = (await Promise.all(categoryIds.map((id) => descendantIds(id)))).flat(); // subcategories samet

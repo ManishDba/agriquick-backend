@@ -19,6 +19,8 @@ const ProductVariant = sequelize.define(
     purchasePrice: { type: DataTypes.DECIMAL(12, 2), allowNull: true, defaultValue: 0 },
     // Global catalog: null ho sakta hai (har shop apna daam rakhti hai). Shop ke apne product par zaroori (service jaanchti hai)
     sellingPrice: { type: DataTypes.DECIMAL(12, 2), allowNull: true },
+    // Packet par chhapa daam (saare tax samet). Khaali = nahi likha: grahak ko chhoot nahi dikhti
+    mrp: { type: DataTypes.DECIMAL(12, 2), allowNull: true },
     status: { type: DataTypes.ENUM(...PRODUCT_STATUSES), allowNull: false, defaultValue: "active" },
     sortOrder: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
   },
