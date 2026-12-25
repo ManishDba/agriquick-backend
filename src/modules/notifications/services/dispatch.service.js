@@ -13,7 +13,9 @@ import { EVENTS } from "../config/notification.templates.js";
 //   fail -> QUEUED + nextAttemptAt (1, 5, 30, 120 min), maxAttempts ke baad / pakki galti par FAILED
 // Retry sweep (index.js start) har minute; admin FAILED ko haath se dobara bhej sakta hai.
 
-const absoluteLink = (link) => (link && process.env.CLIENT_URL ? `${process.env.CLIENT_URL.replace(/\/$/, "")}${link}` : null);
+// APP_URL: email ke link ka pata, jab CLIENT_URL se alag ho (local app + live database)
+const appUrl = () => process.env.APP_URL || process.env.CLIENT_URL;
+const absoluteLink = (link) => (link && appUrl() ? `${appUrl().replace(/\/$/, "")}${link}` : null);
 const errorText = (err) => String(err?.message || err).slice(0, 500);
 
 /** Ek row bhejo (agar abhi bhejne layak). Lautata hai nayi haalat ya null (kisi aur ne le li / abhi nahi) */

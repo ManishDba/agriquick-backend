@@ -2,6 +2,13 @@
 
 All notable changes to the AgriQuick backend.
 
+## 2026-12-25 (local app on the live database)
+
+- `npm run dev` now loads `.env.live-db.local` and uses the live Supabase database; `npm run dev:local-db` uses the local one. Tests, seeds and reset still read only `.env` (local database).
+- Development with a remote database: startup retries every 3 seconds instead of exiting; production still exits. `npm run dev` restarts only when `src` changes.
+- `DB_POOL_IDLE_MS` (optional, default 10000): how long an idle database connection stays open.
+- `APP_URL` (optional): address used for links in emails when it differs from `CLIENT_URL`.
+
 ## 2026-12-24 (logo and splash screen, frontend)
 
 - New AgriQuick logo: header, login, favicon, installed app icons. A logo uploaded by the shop still wins.

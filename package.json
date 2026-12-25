@@ -4,7 +4,8 @@
   "description": "",
   "main": "src/server.js",
   "scripts": {
-    "dev": "nodemon src/server.js",
+    "dev": "nodemon --watch src --exec \"node --env-file=.env.live-db.local\" src/server.js",
+    "dev:local-db": "nodemon --watch src src/server.js",
     "start": "node src/server.js",
     "db:setup": "node src/scripts/db-setup.js",
     "db:seed-demo": "node src/scripts/seed-demo.js",
